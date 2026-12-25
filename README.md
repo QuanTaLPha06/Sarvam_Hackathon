@@ -89,12 +89,23 @@ npm run build
 npm test
 ```
 
-### 3. Run the API Server
+### 3. Run Backend & Frontend Locally
+Terminal 1 — Fastify API (`http://127.0.0.1:4000`):
 ```bash
 cd backend
 npm start
 # Health check: http://127.0.0.1:4000/api/health
 ```
+
+Terminal 2 — Next.js Clause Radar UI (`http://localhost:3000`):
+```bash
+cd frontend
+npm install
+npm run dev
+# Open http://localhost:3000
+```
+
+Click **Try Synthetic Rental Agreement (Live Sarvam Audit)** to run the full live pipeline (Sarvam Vision parse → 4-agent SSE stream → Clause Radar `bboxNorm` overlays → 10-language Translate → Saaras v4 voice input + Bulbul v4 Flash playback → downloadable `.md`/`.json` report).
 
 ### 4. Run Live Verification Scripts (Optional — uses API credits)
 ```bash
@@ -107,8 +118,8 @@ npm run benchmark:rental  # Runs full 4-agent benchmark vs ground-truth checklis
 
 ## Build Progress
 
-- [x] **Day 1 (Dec 25) — Backend Complete:** Foundation, security validation, synthetic rental benchmark PDF + known-answer checklist, Sarvam Vision Document AI parsing (`bboxNorm`), 10-language Indian registry, 4-agent orchestration engine (`10/10` recall, `15/15` grounded, prompt-injection shield), grounded Hinglish Q&A, 10-language translation, Saaras v4 STT, Bulbul v4 Flash TTS, original file streaming, and downloadable Markdown/JSON reports.
-- [ ] **Day 2 (Dec 26):** Next.js split-screen **Clause Radar** workstation (PDF viewer + live `bboxNorm` highlights + real SSE agent stream + multilingual Q&A & voice UX).
+- [x] **Day 1 (Dec 25) — Full-Stack Vertical Slice Complete:** Backend (`Document AI` + `Sarvam 105B` 4-agent engine + `Sarvam-Translate v1` across 10 Indian languages + `Saaras v4` STT + `Bulbul v4 Flash` TTS + file streaming + `.md`/`.json` reports) **AND** Next.js 15 **Clause Radar** workstation (matte charcoal UI, drag-and-drop upload, 1-click live sample lease, local `pdfjs-dist` viewer with exact `bboxNorm` overlays, live SSE agent timeline, inline Translate/Listen, Hinglish voice Q&A, editable communication drafts, and Windows `pathToFileURL` startup fix).
+- [ ] **Day 2 (Dec 26):** Visual polish from browser review, clean no-risk document + insurance/loan/government test benchmarks.
 - [ ] **Day 3 (Dec 27):** Multi-category verification (clean no-risk doc + insurance, loan, and government samples), report view, history & polish.
 - [ ] **Day 4 (Dec 28):** Public deployment (live link), mobile responsiveness, and security/reliability regression pass.
 - [ ] **Day 5 (Dec 29–30):** Demo video recording, final polish, and final submission.

@@ -3,7 +3,10 @@
 !.env.example
 node_modules/
 dist/
+.next/
+out/
 backend/data/
 *.mp3
 *.wav
 *.log
+*.tsbuildinfo

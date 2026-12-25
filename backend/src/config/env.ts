@@ -41,7 +41,7 @@ const EnvSchema = z.object({
   PAPERLESS_MAX_FILE_MB: z.coerce.number().positive().max(100).default(25),
   PAPERLESS_MAX_PAGES: z.coerce.number().int().min(1).max(20).default(20),
   PAPERLESS_FILE_TTL_HOURS: z.coerce.number().positive().max(720).default(24),
-  PAPERLESS_CORS_ORIGIN: z.string().default("http://localhost:3000"),
+  PAPERLESS_CORS_ORIGIN: z.string().default("http://localhost:3000,http://127.0.0.1:3000"),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {

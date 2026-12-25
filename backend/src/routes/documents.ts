@@ -1,8 +1,14 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DocumentCategorySchema } from "../types/document.js";
 import { FileValidationError } from "../utils/file-validation.js";
 import type { DocumentService } from "../services/document-service.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SAMPLE_RENTAL_PDF = path.resolve(__dirname, "../../../samples/synthetic-rental-agreement.pdf");
 
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{12,64}$/;
 
@@ -54,6 +60,23 @@ export async function documentRoutes(
       }
       throw err;
     }
+  });
+
+  app.post("/api/documents/sample", async (req, reply) => {
+    const sessionId = resolveSessionId(req, reply);
+    if (!fs.existsSync(SAMPLE_RENTAL_PDF)) {
+      return reply.code(404).send({ error: "Sample rental PDF is missing on server." });
+    }
+    const buffer = fs.readFileSync(SAMPLE_RENTAL_PDF);
+    const doc = await documentService.createAndSubmitDocument({
+      sessionId,
+      buffer,
+      filename: "synthetic-rental-agreement.pdf",
+      category: "rental",
+      language: "en-IN",
+      waitForCompletion: false,
+    });
+    return reply.code(202).send({ sessionId, document: doc });
   });
 
   app.get("/api/documents", async (req, reply) => {
