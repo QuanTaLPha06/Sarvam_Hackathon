@@ -1,14 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import {
-  Loader2,
-  MapPin,
-  Mic,
-  Send,
-  Square,
-  Volume2,
-} from "lucide-react";
+import { ArrowUp, Loader2, MapPin, Mic, Square, Volume2 } from "lucide-react";
 import { askQuestion, speakText, transcribeAudio } from "@/lib/api";
 import type { AskResponse, BoundingBox, SupportedLanguage } from "@/lib/types";
 
@@ -66,7 +59,7 @@ export function AssistantPanel({
         onCiteHighlight(
           res.citedPage,
           res.matchedBboxNorm,
-          res.citedClause ? `Citation §${res.citedClause}` : `Cited p.${res.citedPage}`
+          res.citedClause ? `§${res.citedClause}` : `p.${res.citedPage}`
         );
       }
     } catch (err) {
@@ -100,11 +93,9 @@ export function AssistantPanel({
             hinglish ? undefined : selectedLang,
             hinglish ? "codemix" : "transcribe"
           );
-          if (stt.transcript) {
-            setInput(stt.transcript);
-          }
+          if (stt.transcript) setInput(stt.transcript);
         } catch (err) {
-          setError(err instanceof Error ? err.message : "Saaras voice transcription failed.");
+          setError(err instanceof Error ? err.message : "Voice transcription failed.");
         } finally {
           setTranscribing(false);
         }
@@ -113,7 +104,7 @@ export function AssistantPanel({
       rec.start();
       setRecording(true);
     } catch {
-      setError("Microphone permission denied or unavailable.");
+      setError("Microphone access denied or unavailable.");
     }
   }
 
@@ -131,18 +122,18 @@ export function AssistantPanel({
       await audio.play();
     } catch (err) {
       setSpeakingIdx(null);
-      setError(err instanceof Error ? err.message : "Bulbul voice playback failed.");
+      setError(err instanceof Error ? err.message : "Audio playback failed.");
     }
   }
 
   return (
     <div className="flex h-full flex-col">
-      {/* Language & mode bar */}
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2.5">
+      {/* Controls */}
+      <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
         <select
           value={selectedLang}
           onChange={(e) => onLangChange(e.target.value)}
-          className="rounded border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-xs text-[var(--text)] outline-none focus:border-[var(--amber)]"
+          className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[12px] text-[var(--text)] outline-none focus:border-[var(--primary)]"
         >
           {languages.map((l) => (
             <option key={l.code} value={l.code}>
@@ -152,75 +143,82 @@ export function AssistantPanel({
         </select>
         <button
           onClick={() => setHinglish((v) => !v)}
-          className={`rounded border px-2 py-1 text-xs transition ${
+          className={`h-8 rounded-md border px-2.5 text-[12px] transition ${
             hinglish
-              ? "border-[var(--amber)] bg-[var(--amber-soft)] text-[var(--amber)]"
-              : "border-[var(--border)] text-[var(--text-muted)]"
+              ? "border-[var(--primary)]/50 bg-[var(--primary-soft)] font-medium text-[var(--primary)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)]"
           }`}
         >
-          Hinglish Mode: {hinglish ? "ON" : "OFF"}
+          Hinglish {hinglish ? "on" : "off"}
         </button>
         {focusedClauseId && (
           <button
             onClick={onClearFocus}
-            className="rounded border border-[var(--teal)]/50 bg-[var(--teal-soft)] px-2 py-1 font-mono text-[11px] text-[var(--teal)]"
+            className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] px-2 font-mono text-[11px] text-[var(--text)]"
           >
-            Focus §{focusedClauseId} ×
+            §{focusedClauseId} ×
           </button>
         )}
       </div>
 
-      {/* Starter prompts */}
-      {messages.length === 0 && (
-        <div className="mb-3 space-y-1.5">
-          <div className="text-[11px] text-[var(--text-dim)]">Quick questions:</div>
-          {[
-            "Security deposit wapas milne ka koi timeline diya hai kya?",
-            "What happens if I exit early during the lock-in period?",
-            "Are there any contradictions between pages?",
-          ].map((q) => (
-            <button
-              key={q}
-              onClick={() => void handleSend(q)}
-              className="block w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left text-xs text-[var(--text-muted)] transition hover:border-[var(--amber)]/50 hover:text-[var(--text)]"
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Messages */}
+      <div className="flex-1 space-y-4 overflow-y-auto pr-1">
+        {messages.length === 0 && (
+          <div className="space-y-2 pt-2">
+            <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-dim)]">
+              Suggested questions
+            </p>
+            <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
+              {[
+                "Security deposit wapas milne ka koi timeline diya hai kya?",
+                "What happens if I terminate early during the lock-in period?",
+                "Are there any conflicting notice periods across pages?",
+              ].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => void handleSend(q)}
+                  className="block w-full py-2.5 text-left text-[13px] text-[var(--text-muted)] transition hover:text-[var(--primary)]"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
-      {/* Conversation feed */}
-      <div className="flex-1 space-y-3 overflow-y-auto pr-1">
         {messages.map((m, idx) => (
           <div
             key={idx}
-            className={`rounded-lg border p-3 text-sm ${
+            className={
               m.role === "user"
-                ? "ml-6 border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--text)]"
-                : "mr-2 border-[var(--border)] bg-[#0f1217] text-[var(--text)]"
-            }`}
+                ? "ml-8 rounded-md bg-[var(--surface-2)] px-3.5 py-2.5 text-[13px] text-[var(--text)]"
+                : "border-l-2 border-[var(--primary)] pl-3.5 text-[13.5px]"
+            }
           >
-            <div className="mb-1 flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[var(--text-dim)]">
-              <span>{m.role === "user" ? "You" : "PAPERLESS · Sarvam 105B"}</span>
+            <div className="mb-1 flex items-center justify-between text-[10.5px] text-[var(--text-dim)]">
+              <span className="font-medium uppercase tracking-[0.06em]">
+                {m.role === "user" ? "You" : "paperless"}
+              </span>
               {m.role === "assistant" && (
                 <button
-                  onClick={() => void handleSpeak(idx, m.text, m.response?.languageCode ?? selectedLang)}
+                  onClick={() =>
+                    void handleSpeak(idx, m.text, m.response?.languageCode ?? selectedLang)
+                  }
                   disabled={speakingIdx === idx}
-                  className="flex items-center gap-1 rounded border border-[var(--border)] px-1.5 py-0.5 text-[10px] text-[var(--teal)] hover:border-[var(--teal)]"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]"
                 >
                   {speakingIdx === idx ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
                   ) : (
-                    <Volume2 className="h-3 w-3" />
+                    <Volume2 className="h-3 w-3" strokeWidth={1.7} />
                   )}
-                  Listen (Bulbul)
+                  Listen
                 </button>
               )}
             </div>
-            <p className="whitespace-pre-wrap leading-relaxed text-[var(--text)]">{m.text}</p>
+            <p className="whitespace-pre-wrap leading-[1.6] text-[var(--text)]">{m.text}</p>
             {m.response?.citedPage && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
+              <div className="mt-2 flex items-center gap-2.5">
                 <button
                   onClick={() =>
                     onCiteHighlight(
@@ -231,60 +229,61 @@ export function AssistantPanel({
                         : `p.${m.response!.citedPage}`
                     )
                   }
-                  className="inline-flex items-center gap-1 rounded border border-[var(--teal)]/40 bg-[var(--teal-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--teal)] hover:border-[var(--teal)]"
+                  className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--primary)] hover:underline"
                 >
-                  <MapPin className="h-3 w-3" />
-                  Jump to Page {m.response.citedPage}
+                  <MapPin className="h-3 w-3" strokeWidth={1.7} />
+                  Page {m.response.citedPage}
                   {m.response.citedClause ? ` · §${m.response.citedClause}` : ""}
                 </button>
                 {m.response.groundingVerified && (
-                  <span className="font-mono text-[10px] text-[var(--text-dim)]">
-                    bbox verified
+                  <span className="text-[10.5px] text-[var(--text-dim)]">
+                    Verified passage
                   </span>
                 )}
               </div>
             )}
           </div>
         ))}
+
         {loading && (
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 text-xs text-[var(--text-muted)]">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--amber)]" />
-            Checking exact clauses with Sarvam 105B...
+          <div className="flex items-center gap-2 text-[12px] text-[var(--text-dim)]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--primary)]" />
+            Checking document passages...
           </div>
         )}
       </div>
 
       {error && (
-        <div className="mt-2 rounded border border-[var(--danger)]/40 bg-[var(--danger-soft)] px-3 py-1.5 text-xs text-[var(--danger)]">
+        <div className="mt-2 rounded border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 py-1.5 text-[12px] text-[var(--danger-text)]">
           {error}
         </div>
       )}
 
-      {/* Input box with Saaras v4 voice button */}
+      {/* Composer */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           void handleSend();
         }}
-        className="mt-3 flex items-center gap-2"
+        className="mt-3 flex items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-subtle)] focus-within:border-[var(--primary)]"
       >
         <button
           type="button"
           onClick={() => void toggleMic()}
           disabled={transcribing}
-          title="Speak question via Saaras v4"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-md border transition ${
+          title="Speak question (Saaras v4)"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded transition ${
             recording
-              ? "border-[var(--danger)] bg-[var(--danger-soft)] text-[var(--danger)]"
-              : "border-[var(--border-strong)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:border-[var(--amber)] hover:text-[var(--amber)]"
+              ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+              : "text-[var(--text-dim)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
           }`}
         >
           {transcribing ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : recording ? (
-            <Square className="h-3.5 w-3.5 fill-current" />
+            <Square className="h-3 w-3 fill-current" />
           ) : (
-            <Mic className="h-4 w-4" />
+            <Mic className="h-4 w-4" strokeWidth={1.7} />
           )}
         </button>
         <input
@@ -292,22 +291,22 @@ export function AssistantPanel({
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             recording
-              ? "Listening... click stop to transcribe (Saaras v4)"
+              ? "Listening... press stop to transcribe"
               : transcribing
-                ? "Transcribing with Saaras v4..."
+                ? "Transcribing voice..."
                 : hinglish
                   ? "Ask in Hinglish or English..."
                   : "Ask about any clause..."
           }
-          className="h-10 flex-1 rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] px-3 text-sm text-[var(--text)] placeholder:text-[var(--text-dim)] outline-none focus:border-[var(--amber)]"
+          className="h-8 flex-1 bg-transparent text-[13px] text-[var(--text)] placeholder:text-[var(--text-dim)] outline-none"
         />
         <button
           type="submit"
           disabled={!input.trim() || loading}
-          className="flex h-10 items-center gap-1.5 rounded-md bg-[var(--amber)] px-3.5 text-sm font-medium text-black transition hover:brightness-110 disabled:opacity-40"
+          aria-label="Send question"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-[var(--primary)] text-white transition hover:bg-[var(--primary-hover)] disabled:opacity-35"
         >
-          <Send className="h-3.5 w-3.5" />
-          Ask
+          <ArrowUp className="h-4 w-4" strokeWidth={2} />
         </button>
       </form>
     </div>

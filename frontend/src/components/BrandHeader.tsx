@@ -1,29 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
+import { PaperlessMark } from "./ui/primitives";
 
 export function BrandHeader({ rightSlot }: { rightSlot?: React.ReactNode }) {
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-[1600px] items-center justify-between px-4 sm:px-6">
-        <Link href="/" className="group flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-md border border-[var(--amber)]/40 bg-[var(--amber-soft)] text-[var(--amber)] transition group-hover:border-[var(--amber)]">
-            <ShieldCheck className="h-4 w-4" />
-          </div>
-          <div className="leading-none">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-[0.14em] text-[var(--text)]">
-                PAPERLESS
-              </span>
-              <span className="hidden rounded border border-[var(--border-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] sm:inline">
-                SARVAM AI
-              </span>
-            </div>
-            <p className="mt-0.5 text-[11px] text-[var(--text-dim)]">
-              Understand Before You Sign
-            </p>
-          </div>
+    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--surface)]/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-14 max-w-[1680px] items-center justify-between px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2 text-[var(--text)]">
+          <PaperlessMark className="h-[18px] w-[18px] text-[var(--text)]" />
+          <span className="text-[15px] font-semibold tracking-[-0.02em]">paperless</span>
+          <span className="hidden h-3.5 w-px bg-[var(--border-strong)] sm:inline-block" />
+          <span className="hidden text-[12px] text-[var(--text-dim)] sm:inline">
+            Understand before you sign
+          </span>
         </Link>
         <div className="flex items-center gap-2">{rightSlot}</div>
       </div>

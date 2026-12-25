@@ -4,21 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowLeft,
   Check,
-  CheckCircle2,
   ClipboardCopy,
   Download,
-  FileJson,
-  FileText,
   Languages,
   Loader2,
-  MessageSquare,
   Play,
-  Radar,
   ShieldAlert,
-  Sparkles,
   Trash2,
   Volume2,
 } from "lucide-react";
@@ -26,6 +19,8 @@ import { BrandHeader } from "@/components/BrandHeader";
 import { ClauseRadarViewer } from "@/components/ClauseRadarViewer";
 import { AgentTimeline } from "@/components/AgentTimeline";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { ReportView } from "@/components/ReportView";
+import { Button, SectionLabel, SeverityIndicator } from "@/components/ui/primitives";
 import {
   API_BASE,
   deleteDocument,
@@ -50,7 +45,7 @@ import type {
   SupportedLanguage,
 } from "@/lib/types";
 
-type RightTab = "radar" | "agents" | "facts" | "action" | "ask";
+type RightTab = "findings" | "report" | "pipeline" | "facts" | "actions" | "ask";
 
 const DEFAULT_AGENTS: AgentExecutionRecord[] = [
   "orchestrator",
@@ -73,6 +68,10 @@ export default function DocumentWorkspacePage() {
   const router = useRouter();
   const docId = params.id;
 
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [splitPct, setSplitPct] = useState(54);
+  const [resizing, setResizing] = useState(false);
+
   const [doc, setDoc] = useState<DocumentRecord | null>(null);
   const [fileBlobUrl, setFileBlobUrl] = useState<string | null>(null);
   const [parseEvents, setParseEvents] = useState<DocumentEvent[]>([]);
@@ -82,10 +81,12 @@ export default function DocumentWorkspacePage() {
   const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
   const [targetLang, setTargetLang] = useState("hi-IN");
 
-  const [activeTab, setActiveTab] = useState<RightTab>("agents");
+  const [activeTab, setActiveTab] = useState<RightTab>("pipeline");
   const [currentPage, setCurrentPage] = useState(1);
   const [activeFindingId, setActiveFindingId] = useState<string | null>(null);
-  const [severityFilter, setSeverityFilter] = useState<"all" | "high" | "medium" | "low" | "contradiction">("all");
+  const [severityFilter, setSeverityFilter] = useState<
+    "all" | "high" | "medium" | "low" | "contradiction"
+  >("all");
   const [focusedClauseId, setFocusedClauseId] = useState<string | null>(null);
   const [extraHighlight, setExtraHighlight] = useState<{
     pageNumber: number;
@@ -102,6 +103,24 @@ export default function DocumentWorkspacePage() {
 
   const autoStartedRef = useRef(false);
   const analysisSseStartedRef = useRef(false);
+
+  // Draggable split divider
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (e: MouseEvent) => {
+      if (!containerRef.current) return;
+      const rect = containerRef.current.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      setSplitPct(Math.max(36, Math.min(68, pct)));
+    };
+    const onUp = () => setResizing(false);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [resizing]);
 
   const connectAnalysisStream = useCallback(() => {
     if (analysisSseStartedRef.current) return;
@@ -141,7 +160,7 @@ export default function DocumentWorkspacePage() {
               setAgentStatuses(res.analysis.agentStatuses);
               setAnalysisEvents(res.events);
               if (res.analysis.status === "completed") {
-                setActiveTab("radar");
+                setActiveTab("findings");
                 if (res.analysis.findings[0]) {
                   setActiveFindingId(res.analysis.findings[0].id);
                   setCurrentPage(res.analysis.findings[0].pageNumber);
@@ -151,7 +170,7 @@ export default function DocumentWorkspacePage() {
           });
         }
       } catch {
-        // Ignore malformed event line
+        // ignore
       }
     };
     es.onerror = () => {
@@ -163,18 +182,17 @@ export default function DocumentWorkspacePage() {
   const startMultiAgentRun = useCallback(async () => {
     setStartingAnalysis(true);
     setError(null);
-    setActiveTab("agents");
+    setActiveTab("pipeline");
     try {
       await triggerAnalysis(docId);
       connectAnalysisStream();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start agent analysis.");
+      setError(err instanceof Error ? err.message : "Failed to start analysis.");
     } finally {
       setStartingAnalysis(false);
     }
   }, [docId, connectAnalysisStream]);
 
-  // Initial load + Document AI SSE
   useEffect(() => {
     let active = true;
     let docEs: EventSource | null = null;
@@ -201,7 +219,7 @@ export default function DocumentWorkspacePage() {
           setAgentStatuses(existingAnalysis.analysis.agentStatuses);
           setAnalysisEvents(existingAnalysis.events);
           if (existingAnalysis.analysis.status === "completed") {
-            setActiveTab("radar");
+            setActiveTab("findings");
             if (existingAnalysis.analysis.findings[0]) {
               setActiveFindingId(existingAnalysis.analysis.findings[0].id);
               setCurrentPage(existingAnalysis.analysis.findings[0].pageNumber);
@@ -249,9 +267,7 @@ export default function DocumentWorkspacePage() {
           };
         }
       } catch (err) {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Failed to load workspace.");
-        }
+        if (active) setError(err instanceof Error ? err.message : "Failed to load workspace.");
       }
     })();
 
@@ -266,7 +282,7 @@ export default function DocumentWorkspacePage() {
     setActiveFindingId(f.id);
     setCurrentPage(f.pageNumber);
     setExtraHighlight(null);
-    setActiveTab("radar");
+    setActiveTab("findings");
   }
 
   async function handleTranslateFinding(f: GroundedFinding) {
@@ -297,7 +313,7 @@ export default function DocumentWorkspacePage() {
       const tr = translations[f.id];
       const text = tr
         ? tr.text
-        : `${f.severity} risk on page ${f.pageNumber}. ${f.title}. ${f.explanation} ${f.potentialConsequence}`;
+        : `${f.severity} risk on page ${f.pageNumber}. ${f.title}. ${f.explanation}`;
       const res = await speakText({
         text,
         languageCode: tr ? tr.lang : "en-IN",
@@ -319,9 +335,9 @@ export default function DocumentWorkspacePage() {
   }
 
   async function handleDeleteDoc() {
-    if (!confirm("Permanently delete this document and all parsed/analysis artifacts?")) return;
+    if (!confirm("Permanently delete this document and all generated analysis artifacts?")) return;
     await deleteDocument(docId);
-    router.push("/");
+    router.push("/dashboard");
   }
 
   const allFindings = analysis?.findings ?? [];
@@ -333,108 +349,129 @@ export default function DocumentWorkspacePage() {
     return f.severity === severityFilter;
   });
 
-  const riskBadgeColor =
-    analysis?.riskSummary.overallRiskLevel === "high"
-      ? "border-[var(--danger)]/50 bg-[var(--danger-soft)] text-[var(--danger)]"
-      : analysis?.riskSummary.overallRiskLevel === "medium"
-        ? "border-[var(--amber)]/50 bg-[var(--amber-soft)] text-[var(--amber)]"
-        : "border-[var(--teal)]/50 bg-[var(--teal-soft)] text-[var(--teal)]";
+  const tabs: Array<{ id: RightTab; label: string }> = [
+    { id: "findings", label: `Findings${allFindings.length ? ` (${allFindings.length})` : ""}` },
+    { id: "report", label: "Report" },
+    { id: "pipeline", label: "Pipeline" },
+    { id: "facts", label: "Facts" },
+    { id: "actions", label: "Actions" },
+    { id: "ask", label: "Ask" },
+  ];
 
   return (
-    <div className="flex h-screen flex-col bg-[var(--bg)]">
+    <div className="flex h-screen flex-col bg-[var(--bg)] text-[var(--text)]">
       <BrandHeader
         rightSlot={
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className="hidden items-center gap-1 rounded border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text)] sm:inline-flex"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              All Docs
+          <div className="flex items-center gap-1.5">
+            <Link href="/dashboard">
+              <Button variant="ghost" size="sm">
+                <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.7} />
+                <span className="hidden sm:inline">Dashboard</span>
+              </Button>
             </Link>
             {analysis?.status === "completed" && (
-              <>
-                <button
-                  onClick={() => void downloadReport(docId, "md")}
-                  className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--surface-2)] px-2.5 py-1 text-xs text-[var(--text)] hover:border-[var(--amber)]"
-                >
-                  <Download className="h-3.5 w-3.5 text-[var(--amber)]" />
-                  .MD Report
-                </button>
-                <button
-                  onClick={() => void downloadReport(docId, "json")}
-                  className="hidden items-center gap-1 rounded border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--text-muted)] hover:text-[var(--text)] sm:inline-flex"
-                >
-                  <FileJson className="h-3.5 w-3.5" />
-                  JSON
-                </button>
-              </>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void downloadReport(docId, "md")}
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.7} />
+                <span className="hidden sm:inline">Export report</span>
+              </Button>
             )}
-            <button
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => void handleDeleteDoc()}
-              className="rounded border border-[var(--border)] p-1.5 text-[var(--text-dim)] hover:border-[var(--danger)]/50 hover:text-[var(--danger)]"
-              title="Delete document"
+              aria-label="Delete document"
+              className="px-2 text-[var(--text-dim)] hover:text-[var(--danger-text)]"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+            </Button>
           </div>
         }
       />
 
-      {/* Document Status Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
-        <div className="flex min-w-0 items-center gap-3">
-          <FileText className="h-4 w-4 shrink-0 text-[var(--amber)]" />
-          <div className="min-w-0">
-            <div className="truncate text-sm font-medium text-[var(--text)]">
-              {analysis?.classification?.title || doc?.originalFilename || "Loading document..."}
-            </div>
-            <div className="font-mono text-[11px] text-[var(--text-dim)]">
-              {doc?.originalFilename}
-              {analysis?.classification
-                ? ` · ${analysis.classification.category.toUpperCase()} (${Math.round(analysis.classification.confidence * 100)}%)`
-                : ""}
-              {analysis?.totalDurationMs
-                ? ` · audited in ${(analysis.totalDurationMs / 1000).toFixed(1)}s`
-                : ""}
-            </div>
+      {/* Document Meta Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 sm:px-6">
+        <div className="min-w-0">
+          <h1 className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text)]">
+            {analysis?.classification?.title ?? doc?.originalFilename ?? "Loading document..."}
+          </h1>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-dim)]">
+            <span>{doc?.originalFilename}</span>
+            {analysis?.classification && (
+              <>
+                <span>·</span>
+                <span className="capitalize">{analysis.classification.category}</span>
+              </>
+            )}
+            {analysis?.totalDurationMs && (
+              <>
+                <span>·</span>
+                <span className="tabular-nums">
+                  {(analysis.totalDurationMs / 1000).toFixed(1)}s
+                </span>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {analysis?.status === "completed" && (
             <>
-              <span className={`rounded border px-2 py-0.5 font-mono text-xs font-semibold ${riskBadgeColor}`}>
-                {analysis.riskSummary.overallRiskLevel.toUpperCase()} · {analysis.riskSummary.riskScore}/100
-              </span>
-              <span className="hidden rounded border border-[var(--teal)]/40 bg-[var(--teal-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--teal)] md:inline">
-                {analysis.riskSummary.groundedCount}/{analysis.riskSummary.totalActiveFindings} bbox-grounded
+              <SeverityIndicator
+                severity={
+                  analysis.riskSummary.overallRiskLevel === "high"
+                    ? "high"
+                    : analysis.riskSummary.overallRiskLevel === "medium"
+                      ? "medium"
+                      : "minimal"
+                }
+                label={`${analysis.riskSummary.overallRiskLevel} attention · ${analysis.riskSummary.riskScore}/100`}
+              />
+              <span className="hidden h-3.5 w-px bg-[var(--border-strong)] sm:inline-block" />
+              <span className="hidden font-mono text-[11px] tabular-nums text-[var(--primary)] sm:inline">
+                {analysis.riskSummary.groundedCount}/{analysis.riskSummary.totalActiveFindings} grounded
               </span>
             </>
           )}
-          {doc && (doc.status === "completed" || doc.status === "partially_completed") && !analysis && (
-            <button
-              onClick={() => void startMultiAgentRun()}
-              disabled={startingAnalysis}
-              className="inline-flex items-center gap-1.5 rounded bg-[var(--amber)] px-3 py-1 text-xs font-medium text-black"
-            >
-              {startingAnalysis ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              Run 4-Agent Audit
-            </button>
-          )}
+          {doc &&
+            (doc.status === "completed" || doc.status === "partially_completed") &&
+            !analysis && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void startMultiAgentRun()}
+                disabled={startingAnalysis}
+              >
+                {startingAnalysis ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                Run audit
+              </Button>
+            )}
         </div>
       </div>
 
       {error && (
-        <div className="border-b border-[var(--danger)]/40 bg-[var(--danger-soft)] px-4 py-2 text-xs text-[var(--danger)]">
+        <div className="border-b border-[var(--danger)]/35 bg-[var(--danger-soft)] px-4 py-2 text-[12px] text-[var(--danger-text)] sm:px-6">
           {error}
         </div>
       )}
 
-      {/* Split-Screen Clause Radar Workspace */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[1.12fr_0.88fr]">
-        {/* LEFT: Original Document + Clause Radar Overlay */}
-        <div className="min-h-[420px] border-b border-[var(--border)] lg:min-h-0 lg:border-b-0 lg:border-r">
+      {/* Resizable Split-Screen Workspace */}
+      <div
+        ref={containerRef}
+        className={`flex min-h-0 flex-1 flex-col lg:flex-row ${resizing ? "select-none cursor-col-resize" : ""}`}
+      >
+        {/* LEFT: Document Viewer */}
+        <div
+          style={{ flexBasis: `${splitPct}%` }}
+          className="min-h-[420px] min-w-0 shrink-0 border-b border-[var(--border)] lg:min-h-0 lg:border-b-0"
+        >
           <ClauseRadarViewer
             fileBlobUrl={fileBlobUrl}
             mimeType={doc?.mimeType ?? "application/pdf"}
@@ -448,40 +485,38 @@ export default function DocumentWorkspacePage() {
           />
         </div>
 
-        {/* RIGHT: Live Intelligence Panel */}
-        <div className="flex min-h-0 flex-col bg-[var(--surface)]">
-          {/* Tabs */}
-          <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border)] px-3 pt-2">
-            {(
-              [
-                { id: "radar", label: `Radar (${allFindings.length})`, icon: Radar },
-                { id: "agents", label: "Agents", icon: Sparkles },
-                { id: "facts", label: "Facts", icon: CheckCircle2 },
-                { id: "action", label: "Action Plan", icon: AlertTriangle },
-                { id: "ask", label: "Ask & Voice", icon: MessageSquare },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition ${
-                    activeTab === tab.id
-                      ? "border-[var(--amber)] text-[var(--amber)]"
-                      : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {tab.label}
-                </button>
-              );
-            })}
+        {/* Draggable Divider (desktop) */}
+        <div
+          onMouseDown={() => setResizing(true)}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize document and analysis panels"
+          className="group relative hidden w-1.5 shrink-0 cursor-col-resize items-center justify-center border-x border-[var(--border)] bg-[var(--bg)] transition hover:bg-[var(--primary-soft)] lg:flex"
+        >
+          <div className="h-8 w-[2px] rounded-full bg-[var(--border-strong)] group-hover:bg-[var(--primary)]" />
+        </div>
+
+        {/* RIGHT: Analysis Sidebar */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
+          {/* Underline Tab Bar */}
+          <div className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border)] px-3">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`h-full shrink-0 border-b-2 px-2.5 text-[12.5px] font-medium transition-colors ${
+                  activeTab === tab.id
+                    ? "border-[var(--primary)] text-[var(--text)]"
+                    : "border-transparent text-[var(--text-dim)] hover:text-[var(--text-muted)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
-          {/* Tab Body */}
-          <div className="flex-1 overflow-y-auto p-4">
-            {activeTab === "agents" && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+            {activeTab === "pipeline" && (
               <AgentTimeline
                 parseEvents={parseEvents}
                 agentStatuses={agentStatuses}
@@ -491,19 +526,18 @@ export default function DocumentWorkspacePage() {
               />
             )}
 
-            {activeTab === "radar" && (
-              <div className="space-y-3">
-                {/* Language selector & severity filters */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            {activeTab === "findings" && (
+              <div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
                   <div className="flex flex-wrap gap-1">
                     {(["all", "high", "medium", "low", "contradiction"] as const).map((sev) => (
                       <button
                         key={sev}
                         onClick={() => setSeverityFilter(sev)}
-                        className={`rounded border px-2 py-0.5 font-mono text-[11px] capitalize transition ${
+                        className={`rounded px-2 py-1 text-[11px] font-medium capitalize transition ${
                           severityFilter === sev
-                            ? "border-[var(--amber)] bg-[var(--amber-soft)] text-[var(--amber)]"
-                            : "border-[var(--border)] text-[var(--text-dim)] hover:text-[var(--text)]"
+                            ? "bg-[var(--primary-soft)] text-[var(--primary)]"
+                            : "text-[var(--text-dim)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
                         }`}
                       >
                         {sev}
@@ -513,178 +547,184 @@ export default function DocumentWorkspacePage() {
                   <select
                     value={targetLang}
                     onChange={(e) => setTargetLang(e.target.value)}
-                    className="rounded border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text)] outline-none focus:border-[var(--amber)]"
-                    title="Target translation language (Sarvam-Translate v1)"
+                    aria-label="Translation language"
+                    className="h-7 rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[11.5px] text-[var(--text)] outline-none focus:border-[var(--primary)]"
                   >
                     {languages.map((l) => (
                       <option key={l.code} value={l.code}>
-                        Translate: {l.label}
+                        {l.label}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 {analysis?.promptInjectionDetected && (
-                  <div className="flex items-center gap-2 rounded-md border border-[var(--amber)]/40 bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--amber)]">
-                    <ShieldAlert className="h-4 w-4 shrink-0" />
+                  <div className="mb-3 flex items-center gap-2 rounded-md border border-[var(--warning)]/45 bg-[var(--warning-soft)] px-3 py-2 text-[11.5px] text-[var(--warning-text)]">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
                     <span>
-                      Embedded prompt-injection text detected & ignored ({analysis.promptInjectionNotes.length} passage).
+                      Embedded prompt-injection text ignored ({analysis.promptInjectionNotes.length}).
                     </span>
                   </div>
                 )}
 
                 {filteredFindings.length === 0 ? (
-                  <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-6 text-center text-sm text-[var(--text-muted)]">
+                  <div className="py-10 text-center text-[13px] text-[var(--text-dim)]">
                     {analysis?.status === "completed"
                       ? "No findings match this filter."
-                      : "Running agents — verified findings will appear here shortly."}
+                      : "Analysis in progress — verified findings appear here when complete."}
                   </div>
                 ) : (
-                  filteredFindings.map((f) => {
-                    const isActive = f.id === activeFindingId;
-                    const tr = translations[f.id];
-                    return (
-                      <article
-                        key={f.id}
-                        onClick={() => handleSelectFinding(f)}
-                        className={`cursor-pointer rounded-lg border p-3.5 transition ${
-                          isActive
-                            ? "border-[var(--amber)] bg-[var(--amber-soft)]/60"
-                            : "border-[var(--border)] bg-[var(--surface-2)] hover:border-[var(--border-strong)]"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
-                            <span
-                              className={`rounded px-1.5 py-0.5 font-semibold uppercase ${
-                                f.severity === "high"
-                                  ? "bg-[var(--danger)] text-white"
-                                  : f.severity === "medium"
-                                    ? "bg-[var(--amber)] text-black"
-                                    : "bg-[var(--teal)] text-black"
-                              }`}
-                            >
-                              {f.severity}
-                            </span>
-                            <span className="rounded border border-[var(--border-strong)] px-1.5 py-0.5 text-[var(--text-muted)]">
-                              Page {f.pageNumber}
-                              {f.clauseId ? ` · §${f.clauseId}` : ""}
-                            </span>
-                            {f.verificationStatus === "contradiction_confirmed" && (
-                              <span className="rounded border border-[var(--danger)]/50 bg-[var(--danger-soft)] px-1.5 py-0.5 text-[var(--danger)]">
-                                CONTRADICTION
-                              </span>
-                            )}
-                            {f.groundingVerified && (
-                              <span className="rounded border border-[var(--teal)]/40 bg-[var(--teal-soft)] px-1.5 py-0.5 text-[var(--teal)]">
-                                ✓ {Math.round(f.matchScore * 100)}% grounded
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-[10px] text-[var(--text-dim)]">
-                            {f.id}
-                          </span>
-                        </div>
-
-                        <h3 className="mt-2 text-sm font-semibold text-[var(--text)]">
-                          {f.title}
-                        </h3>
-
-                        <blockquote className="mt-2 border-l-2 border-[var(--amber)]/60 bg-[var(--bg)]/70 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-[var(--text-muted)]">
-                          “{f.sourceExcerpt}”
-                        </blockquote>
-
-                        <p className="mt-2 text-xs leading-relaxed text-[var(--text)]">
-                          {f.explanation}
-                        </p>
-                        <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-muted)]">
-                          <strong className="text-[var(--amber)]">Consequence:</strong>{" "}
-                          {f.potentialConsequence}
-                        </p>
-
-                        {f.contradictsClause && (
-                          <p className="mt-1.5 text-xs text-[var(--danger)]">
-                            <strong>Conflicts with:</strong> {f.contradictsClause}
-                          </p>
-                        )}
-
-                        {tr && (
-                          <div className="mt-2 rounded border border-[var(--teal)]/40 bg-[var(--teal-soft)] p-2.5 text-xs leading-relaxed text-[var(--text)]">
-                            <div className="mb-1 font-mono text-[10px] uppercase text-[var(--teal)]">
-                              Translated ({tr.lang}) · Sarvam-Translate v1
-                            </div>
-                            {tr.text}
-                          </div>
-                        )}
-
-                        <p className="mt-2 border-t border-[var(--border)] pt-2 text-[11px] text-[var(--text-dim)]">
-                          <span className="text-[var(--teal)]">Verifier:</span> {f.verifierNotes}
-                        </p>
-
-                        <div
-                          className="mt-2.5 flex flex-wrap gap-1.5"
-                          onClick={(e) => e.stopPropagation()}
+                  <div className="divide-y divide-[var(--border)]">
+                    {filteredFindings.map((f) => {
+                      const isActive = f.id === activeFindingId;
+                      const tr = translations[f.id];
+                      return (
+                        <article
+                          key={f.id}
+                          onClick={() => handleSelectFinding(f)}
+                          className={`-mx-2 cursor-pointer rounded-md px-3 py-4 transition-colors ${
+                            isActive
+                              ? "bg-[var(--primary-soft)]/70"
+                              : "hover:bg-[var(--surface-2)]/65"
+                          }`}
                         >
-                          <button
-                            onClick={() => void handleTranslateFinding(f)}
-                            disabled={translatingId === f.id}
-                            className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:border-[var(--teal)] hover:text-[var(--teal)]"
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <SeverityIndicator severity={f.severity} />
+                              <span className="font-mono text-[11px] text-[var(--text-dim)]">
+                                p.{f.pageNumber}
+                                {f.clauseId ? ` · §${f.clauseId}` : ""}
+                              </span>
+                              {f.verificationStatus === "contradiction_confirmed" && (
+                                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--danger-text)]">
+                                  Contradiction
+                                </span>
+                              )}
+                            </div>
+                            <span className="font-mono text-[10.5px] text-[var(--text-dim)]">
+                              {f.groundingVerified ? `${Math.round(f.matchScore * 100)}% match` : f.id}
+                            </span>
+                          </div>
+
+                          <h3 className="mt-2 text-[14px] font-semibold tracking-[-0.01em] text-[var(--text)]">
+                            {f.title}
+                          </h3>
+
+                          <blockquote className="mt-2 border-l-2 border-[var(--border-strong)] bg-[var(--surface-2)]/80 px-3 py-2 font-editorial text-[13.5px] leading-[1.55] text-[var(--text)]">
+                            “{f.sourceExcerpt}”
+                          </blockquote>
+
+                          <p className="mt-2.5 text-[12.5px] leading-[1.6] text-[var(--text-muted)]">
+                            {f.explanation}
+                          </p>
+                          <p className="mt-1.5 text-[12.5px] leading-[1.55] text-[var(--text)]">
+                            <span className="font-medium text-[var(--text-muted)]">
+                              Potential impact:{" "}
+                            </span>
+                            {f.potentialConsequence}
+                          </p>
+
+                          {f.contradictsClause && (
+                            <p className="mt-1.5 text-[12px] text-[var(--danger-text)]">
+                              Conflicts with: {f.contradictsClause}
+                            </p>
+                          )}
+
+                          {tr && (
+                            <div className="mt-2.5 rounded-md border border-[var(--primary)]/25 bg-[var(--primary-soft)] p-2.5 text-[12.5px] leading-relaxed text-[var(--text)]">
+                              <div className="mb-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--primary)]">
+                                {tr.lang} · Sarvam-Translate
+                              </div>
+                              {tr.text}
+                            </div>
+                          )}
+
+                          <p className="mt-2 text-[11.5px] text-[var(--text-dim)]">
+                            <span className="text-[var(--primary)]">Verifier:</span>{" "}
+                            {f.verifierNotes}
+                          </p>
+
+                          <div
+                            className="mt-3 flex flex-wrap items-center gap-3 text-[11.5px]"
+                            onClick={(e) => e.stopPropagation()}
                           >
-                            {translatingId === f.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Languages className="h-3 w-3" />
-                            )}
-                            Translate
-                          </button>
-                          <button
-                            onClick={() => void handleSpeakFinding(f)}
-                            disabled={speakingId === f.id}
-                            className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:border-[var(--amber)] hover:text-[var(--amber)]"
-                          >
-                            {speakingId === f.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <Volume2 className="h-3 w-3" />
-                            )}
-                            Listen
-                          </button>
-                          <button
-                            onClick={() => {
-                              setFocusedClauseId(f.clauseId);
-                              setActiveTab("ask");
-                            }}
-                            className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
-                          >
-                            <MessageSquare className="h-3 w-3" />
-                            Ask about clause
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })
+                            <button
+                              onClick={() => void handleTranslateFinding(f)}
+                              disabled={translatingId === f.id}
+                              className="inline-flex items-center gap-1 font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]"
+                            >
+                              {translatingId === f.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Languages className="h-3 w-3" strokeWidth={1.7} />
+                              )}
+                              Translate
+                            </button>
+                            <button
+                              onClick={() => void handleSpeakFinding(f)}
+                              disabled={speakingId === f.id}
+                              className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                            >
+                              {speakingId === f.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Volume2 className="h-3 w-3" strokeWidth={1.7} />
+                              )}
+                              Listen
+                            </button>
+                            <button
+                              onClick={() => {
+                                setFocusedClauseId(f.clauseId);
+                                setActiveTab("ask");
+                              }}
+                              className="font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                            >
+                              Ask about clause →
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
 
-                <p className="pt-2 text-[11px] text-[var(--text-dim)]">
-                  {analysis?.disclaimer}
-                </p>
+                {analysis && (
+                  <p className="mt-4 border-t border-[var(--border)] pt-3 text-[11px] leading-relaxed text-[var(--text-dim)]">
+                    {analysis.disclaimer}
+                  </p>
+                )}
               </div>
             )}
 
+            {activeTab === "report" &&
+              (analysis?.status === "completed" ? (
+                <ReportView
+                  documentId={docId}
+                  report={analysis}
+                  onJumpToPage={(page) => setCurrentPage(page)}
+                />
+              ) : (
+                <p className="py-10 text-center text-[13px] text-[var(--text-dim)]">
+                  The report renders once all four specialist agents complete.
+                </p>
+              ))}
+
             {activeTab === "facts" && (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 {!analysis?.extracted ? (
-                  <p className="text-sm text-[var(--text-dim)]">Extraction results not ready yet.</p>
+                  <p className="py-10 text-center text-[13px] text-[var(--text-dim)]">
+                    Extracted facts are not ready yet.
+                  </p>
                 ) : (
                   (
                     [
                       { title: "Parties", items: analysis.extracted.parties },
-                      { title: "Key Amounts & Fees", items: analysis.extracted.keyAmounts },
-                      { title: "Key Dates", items: analysis.extracted.keyDates },
+                      { title: "Amounts & charges", items: analysis.extracted.keyAmounts },
+                      { title: "Key dates", items: analysis.extracted.keyDates },
                       { title: "Obligations", items: analysis.extracted.obligations },
                       { title: "Deadlines", items: analysis.extracted.deadlines },
                       {
-                        title: "Missing Standard Information",
+                        title: "Missing standard information",
                         items: analysis.extracted.missingStandardItems,
                       },
                     ] as const
@@ -692,26 +732,24 @@ export default function DocumentWorkspacePage() {
                     (section) =>
                       section.items.length > 0 && (
                         <div key={section.title}>
-                          <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--amber)]">
-                            {section.title}
-                          </h3>
-                          <div className="space-y-1.5">
+                          <SectionLabel className="mb-2">{section.title}</SectionLabel>
+                          <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
                             {section.items.map((item, idx) => (
                               <button
                                 key={idx}
                                 onClick={() => item.pageNumber && setCurrentPage(item.pageNumber)}
-                                className="flex w-full items-start justify-between gap-3 rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-2.5 text-left transition hover:border-[var(--border-strong)]"
+                                className="flex w-full items-start justify-between gap-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-2)]/70"
                               >
                                 <div className="min-w-0">
-                                  <div className="text-xs font-medium text-[var(--text)]">
+                                  <div className="text-[12.5px] font-medium text-[var(--text)]">
                                     {item.label}
                                   </div>
-                                  <div className="mt-0.5 text-xs text-[var(--text-muted)]">
+                                  <div className="mt-0.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
                                     {item.value}
                                   </div>
                                 </div>
                                 {item.pageNumber && (
-                                  <span className="shrink-0 rounded border border-[var(--border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--teal)]">
+                                  <span className="shrink-0 font-mono text-[11px] text-[var(--text-dim)]">
                                     p.{item.pageNumber}
                                     {item.clauseId ? ` §${item.clauseId}` : ""}
                                   </span>
@@ -726,60 +764,41 @@ export default function DocumentWorkspacePage() {
               </div>
             )}
 
-            {activeTab === "action" && (
-              <div className="space-y-5">
+            {activeTab === "actions" && (
+              <div className="space-y-6">
                 {!analysis?.actionPlan ? (
-                  <p className="text-sm text-[var(--text-dim)]">Action plan not ready yet.</p>
+                  <p className="py-10 text-center text-[13px] text-[var(--text-dim)]">
+                    Action plan is not ready yet.
+                  </p>
                 ) : (
                   <>
-                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-2)] p-3.5">
-                      <h3 className="font-mono text-[11px] uppercase tracking-wider text-[var(--amber)]">
-                        Executive Summary
-                      </h3>
-                      <p className="mt-1.5 text-sm leading-relaxed text-[var(--text)]">
-                        {analysis.actionPlan.executiveSummary}
-                      </p>
-                    </div>
-
                     <div>
-                      <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--teal)]">
-                        Clarification Questions
-                      </h3>
-                      <ol className="space-y-1.5 text-xs text-[var(--text-muted)]">
+                      <SectionLabel className="mb-2">Clarification questions</SectionLabel>
+                      <ol className="divide-y divide-[var(--border)] border-y border-[var(--border)] text-[13px]">
                         {analysis.actionPlan.clarificationQuestions.map((q, i) => (
-                          <li
-                            key={i}
-                            className="rounded border border-[var(--border)] bg-[var(--surface-2)] p-2.5 leading-relaxed"
-                          >
-                            <span className="mr-1.5 font-mono text-[var(--amber)]">
-                              {i + 1}.
+                          <li key={i} className="flex gap-3 py-2.5 leading-relaxed text-[var(--text)]">
+                            <span className="font-mono text-[11px] text-[var(--text-dim)]">
+                              {String(i + 1).padStart(2, "0")}
                             </span>
-                            {q}
+                            <span>{q}</span>
                           </li>
                         ))}
                       </ol>
                     </div>
 
                     <div>
-                      <h3 className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--amber)]">
-                        Negotiation Points
-                      </h3>
-                      <ul className="space-y-1.5 text-xs text-[var(--text-muted)]">
+                      <SectionLabel className="mb-2">Negotiation points</SectionLabel>
+                      <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)] text-[13px]">
                         {analysis.actionPlan.negotiationPoints.map((n, i) => (
-                          <li
-                            key={i}
-                            className="rounded border border-[var(--border)] bg-[var(--surface-2)] p-2.5 leading-relaxed"
-                          >
-                            • {n}
+                          <li key={i} className="py-2.5 leading-relaxed text-[var(--text-muted)]">
+                            {n}
                           </li>
                         ))}
                       </ul>
                     </div>
 
-                    <div className="space-y-3">
-                      <h3 className="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Editable Communication Drafts
-                      </h3>
+                    <div className="space-y-4">
+                      <SectionLabel>Editable message drafts</SectionLabel>
                       {analysis.actionPlan.communicationDrafts.map((draft, i) => {
                         const fullText = draft.subject
                           ? `Subject: ${draft.subject}\n\n${draft.body}`
@@ -787,19 +806,22 @@ export default function DocumentWorkspacePage() {
                         return (
                           <div
                             key={i}
-                            className="rounded-lg border border-[var(--border-strong)] bg-[#0f1217] p-3"
+                            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg)] p-3"
                           >
                             <div className="mb-2 flex items-center justify-between">
-                              <span className="font-mono text-[11px] uppercase text-[var(--amber)]">
-                                {draft.channel} · {draft.purpose}
+                              <span className="text-[11.5px] font-medium capitalize text-[var(--text)]">
+                                {draft.channel}{" "}
+                                <span className="font-normal text-[var(--text-dim)]">
+                                  · {draft.purpose}
+                                </span>
                               </span>
                               <button
                                 onClick={() => void handleCopy(`draft-${i}`, fullText)}
-                                className="inline-flex items-center gap-1 rounded border border-[var(--border)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
+                                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]"
                               >
                                 {copiedId === `draft-${i}` ? (
                                   <>
-                                    <Check className="h-3 w-3 text-[var(--teal)]" /> Copied
+                                    <Check className="h-3 w-3" /> Copied
                                   </>
                                 ) : (
                                   <>
@@ -809,14 +831,14 @@ export default function DocumentWorkspacePage() {
                               </button>
                             </div>
                             {draft.subject && (
-                              <div className="mb-1.5 text-xs font-medium text-[var(--text)]">
+                              <div className="mb-1.5 text-[12px] font-medium text-[var(--text-muted)]">
                                 Subject: {draft.subject}
                               </div>
                             )}
                             <textarea
                               defaultValue={draft.body}
                               rows={draft.channel === "email" ? 7 : 4}
-                              className="w-full rounded border border-[var(--border)] bg-[var(--surface)] p-2 text-xs leading-relaxed text-[var(--text-muted)] outline-none focus:border-[var(--amber)]"
+                              className="w-full rounded border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[12.5px] leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)]"
                             />
                           </div>
                         );
