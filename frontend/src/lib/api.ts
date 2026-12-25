@@ -11,8 +11,14 @@ export const API_BASE = (
 ).replace(/\/+$/, "");
 
 const SESSION_KEY = "paperless_session_id";
+let activeOwnerUid: string | null = null;
+
+export function setActiveSessionOwner(uid: string | null): void {
+  activeOwnerUid = uid && /^[a-zA-Z0-9_-]{4,56}$/.test(uid) ? uid : null;
+}
 
 export function getOrCreateSessionId(): string {
+  if (activeOwnerUid) return `usr_${activeOwnerUid}`;
   if (typeof window === "undefined") return "sess_ssr_placeholder";
   let existing = window.localStorage.getItem(SESSION_KEY);
   if (!existing || existing.length < 12) {

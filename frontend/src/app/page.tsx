@@ -5,13 +5,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { BrandHeader } from "@/components/BrandHeader";
+import { useAuth } from "@/components/AuthProvider";
 import { Button, SeverityIndicator } from "@/components/ui/primitives";
 import { loadSampleDocument } from "@/lib/api";
 
 const PREVIEW_CLAUSES = [
   {
     id: "5.2",
-    label: "§5.2 Deposit",
+    label: "Clause 5.2",
     page: "Page 2",
     severity: "high" as const,
     heading: "5.2 Retention & Deductions",
@@ -23,7 +24,7 @@ const PREVIEW_CLAUSES = [
   },
   {
     id: "6.2",
-    label: "§6.2 Lock-in",
+    label: "Clause 6.2",
     page: "Page 2",
     severity: "high" as const,
     heading: "6.2 Early Exit Penalty",
@@ -35,12 +36,12 @@ const PREVIEW_CLAUSES = [
   },
   {
     id: "7.1",
-    label: "§7.1 vs §10.3",
+    label: "7.1 vs 10.3",
     page: "Pages 2–3",
     severity: "medium" as const,
     heading: "7.1 / 10.3 Contradictory Notice",
     quote:
-      "Page 2 (§7.1): “either Party may terminate by providing two (2) months’ written notice.”  ·  Page 3 (§10.3): “Tenant must give three (3) full calendar months’ written notice.”",
+      "Page 2 (Clause 7.1): “either Party may terminate by providing two (2) months’ written notice.”  ·  Page 3 (Clause 10.3): “Tenant must give three (3) full calendar months’ written notice.”",
     why: "Two sections state different notice periods, creating a potential 1-month rent dispute at move-out.",
     question:
       "Should both clauses be aligned to a single mutual notice period across the agreement?",
@@ -93,6 +94,7 @@ const STACK_ROWS = [
 
 export default function LandingPage() {
   const router = useRouter();
+  const { user } = useAuth();
   const [selectedId, setSelectedId] = useState<string>("5.2");
   const [loadingSample, setLoadingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
@@ -121,12 +123,21 @@ export default function LandingPage() {
       <BrandHeader
         rightSlot={
           <div className="flex items-center gap-2">
-            <Link
-              href="/dashboard"
-              className="hidden px-3 py-1.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)] sm:inline"
-            >
-              Dashboard
-            </Link>
+            {user ? (
+              <Link
+                href="/dashboard"
+                className="hidden px-3 py-1.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)] sm:inline"
+              >
+                {user.displayName || user.email?.split("@")[0]}
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="hidden px-3 py-1.5 text-[13px] text-[var(--text-muted)] transition hover:text-[var(--text)] sm:inline"
+              >
+                Sign in
+              </Link>
+            )}
             <Link href="/dashboard">
               <Button variant="primary" size="sm">
                 Open workspace

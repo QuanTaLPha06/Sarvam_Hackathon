@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { FileText, Globe2, LayoutGrid, Plus, Shield } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { FileText, Globe2, LayoutGrid, LogIn, LogOut, Plus, Shield } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { PaperlessMark } from "./primitives";
 
 export function AppSidebar({
@@ -15,6 +16,8 @@ export function AppSidebar({
   indianLangCount?: number;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { user, signOut } = useAuth();
 
   const navItems = [
     { href: "/dashboard", label: "Overview", icon: LayoutGrid, active: pathname === "/dashboard" },
@@ -62,8 +65,39 @@ export function AppSidebar({
         })}
       </nav>
 
-      <div className="border-t border-[var(--border)] p-4">
-        <div className="flex items-center justify-between text-[11px]">
+      <div className="space-y-3 border-t border-[var(--border)] p-4">
+        {user ? (
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate text-[12px] font-medium text-[var(--text)]">
+                {user.displayName || user.email?.split("@")[0]}
+              </div>
+              <div className="truncate text-[10.5px] text-[var(--text-dim)]">
+                {user.email}
+              </div>
+            </div>
+            <button
+              onClick={async () => {
+                await signOut();
+                router.push("/");
+              }}
+              title="Sign out"
+              className="rounded p-1.5 text-[var(--text-dim)] transition hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+            >
+              <LogOut className="h-3.5 w-3.5" strokeWidth={1.7} />
+            </button>
+          </div>
+        ) : (
+          <Link
+            href="/login"
+            className="flex items-center justify-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--text)] transition hover:bg-[var(--surface-2)]"
+          >
+            <LogIn className="h-3.5 w-3.5 text-[var(--primary)]" strokeWidth={1.7} />
+            Sign in
+          </Link>
+        )}
+
+        <div className="flex items-center justify-between border-t border-[var(--border)] pt-3 text-[11px]">
           <span className="text-[var(--text-dim)]">Sarvam API</span>
           <span className="inline-flex items-center gap-1.5 font-mono text-[10px] text-[var(--text-muted)]">
             <span
@@ -78,9 +112,9 @@ export function AppSidebar({
             {online === true ? "Connected" : online === false ? "Offline" : "Checking"}
           </span>
         </div>
-        <div className="mt-3 flex items-start gap-2 rounded-md bg-[var(--surface-2)] p-2.5 text-[11px] leading-relaxed text-[var(--text-dim)]">
+        <div className="flex items-start gap-2 rounded-md bg-[var(--surface-2)] p-2.5 text-[11px] leading-relaxed text-[var(--text-dim)]">
           <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--primary)]" strokeWidth={1.6} />
-          <span>Session-isolated. Not legal advice.</span>
+          <span>Account-isolated. Not legal advice.</span>
         </div>
       </div>
     </aside>

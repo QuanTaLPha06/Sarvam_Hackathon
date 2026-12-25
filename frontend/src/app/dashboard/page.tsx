@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, FileUp, Loader2, Trash2 } from "lucide-react";
+import { useAuth } from "@/components/AuthProvider";
 import { AppSidebar } from "@/components/ui/AppSidebar";
 import {
   Button,
@@ -40,6 +41,7 @@ function formatDate(iso: string): string {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [online, setOnline] = useState<boolean | null>(null);
@@ -58,6 +60,7 @@ export default function DashboardPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (authLoading) return;
     (async () => {
       try {
         const [h, l, d] = await Promise.all([
@@ -77,7 +80,7 @@ export default function DashboardPage() {
         setLoadingList(false);
       }
     })();
-  }, []);
+  }, [authLoading, user?.uid]);
 
   async function handleFile(file: File | null | undefined) {
     if (!file) return;
@@ -148,7 +151,9 @@ export default function DashboardPage() {
 
           {/* Editorial Greeting */}
           <h1 className="font-editorial mt-3 text-[34px] font-normal leading-[1.12] tracking-[-0.025em] text-[var(--text)] sm:text-[42px]">
-            {getGreeting()}
+            {user?.displayName
+              ? `${getGreeting().replace(".", "")}, ${user.displayName.split(" ")[0]}.`
+              : getGreeting()}
           </h1>
           <p className="mt-1.5 text-[15px] text-[var(--text-muted)]">
             Understand your documents. Make informed decisions.
