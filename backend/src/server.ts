@@ -9,6 +9,8 @@ import { AgentOrchestrator } from "./services/agent-orchestrator.js";
 import { healthRoutes } from "./routes/health.js";
 import { documentRoutes } from "./routes/documents.js";
 import { analysisRoutes } from "./routes/analysis.js";
+import { assistantRoutes } from "./routes/assistant.js";
+import { voiceRoutes } from "./routes/voice.js";
 
 export async function buildApp(config: AppConfig = getConfig()): Promise<{
   app: FastifyInstance;
@@ -62,6 +64,8 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
   await app.register(healthRoutes, { config });
   await app.register(documentRoutes, { documentService });
   await app.register(analysisRoutes, { orchestrator, storage });
+  await app.register(assistantRoutes, { sarvam, storage });
+  await app.register(voiceRoutes, { sarvam });
 
   app.setErrorHandler((err, _req, reply) => {
     const status = (err as { statusCode?: number }).statusCode ?? 500;

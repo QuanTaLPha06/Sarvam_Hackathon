@@ -373,6 +373,16 @@ export class DocumentService {
     return toPublicView(rec, { parsed, events });
   }
 
+  async getOriginalFile(
+    sessionId: string,
+    documentId: string
+  ): Promise<{ buffer: Buffer; mimeType: string; filename: string } | null> {
+    const rec = await this.repo.getRecord(documentId);
+    if (!rec || rec.sessionId !== sessionId) return null;
+    const buffer = await this.repo.readUploadedFile(rec.storedFilename);
+    return { buffer, mimeType: rec.mimeType, filename: rec.originalFilename };
+  }
+
   async deleteDocument(sessionId: string, documentId: string): Promise<boolean> {
     const rec = await this.repo.getRecord(documentId);
     if (!rec || rec.sessionId !== sessionId) return false;

@@ -71,6 +71,18 @@ export async function documentRoutes(
     return { document: doc };
   });
 
+  app.get<{ Params: { id: string } }>("/api/documents/:id/file", async (req, reply) => {
+    const sessionId = resolveSessionId(req, reply);
+    const file = await documentService.getOriginalFile(sessionId, req.params.id);
+    if (!file) {
+      return reply.code(404).send({ error: "Document file not found." });
+    }
+    reply.header("Content-Type", file.mimeType);
+    reply.header("Content-Disposition", `inline; filename="${file.filename}"`);
+    reply.header("Cache-Control", "private, max-age=300");
+    return reply.send(file.buffer);
+  });
+
   app.post<{ Params: { id: string } }>("/api/documents/:id/retry", async (req, reply) => {
     const sessionId = resolveSessionId(req, reply);
     const doc = await documentService.retryDocument(sessionId, req.params.id);
