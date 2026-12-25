@@ -9,7 +9,8 @@
     "dev": "tsc -p tsconfig.json && node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test dist/tests/*.test.js",
-    "verify:sarvam": "node dist/scripts/verify-sarvam.js"
+    "verify:sarvam": "node dist/scripts/verify-sarvam.js",
+    "benchmark:rental": "node dist/scripts/benchmark-rental.js"
   },
   "dependencies": {
     "@fastify/cors": "^11.1.0",

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { AnalysisEvent, AnalysisReport } from "../types/analysis.js";
 import type { DocumentEvent, DocumentRecord, ParsedDocument } from "../types/document.js";
 
 export interface DocumentRepository {
@@ -12,6 +13,10 @@ export interface DocumentRepository {
   listIncompleteRecords(): Promise<DocumentRecord[]>;
   saveParsedDocument(documentId: string, parsed: ParsedDocument, rawPayload?: unknown): Promise<void>;
   getParsedDocument(documentId: string): Promise<ParsedDocument | null>;
+  saveAnalysisReport(report: AnalysisReport): Promise<void>;
+  getAnalysisReport(documentId: string): Promise<AnalysisReport | null>;
+  appendAnalysisEvent(event: AnalysisEvent): Promise<void>;
+  getAnalysisEvents(documentId: string): Promise<AnalysisEvent[]>;
   appendEvent(event: DocumentEvent): Promise<void>;
   getEvents(documentId: string): Promise<DocumentEvent[]>;
   deleteDocument(documentId: string): Promise<boolean>;
@@ -39,6 +44,8 @@ export class LocalStorageService implements DocumentRepository {
   private readonly parsedDir: string;
   private readonly rawDir: string;
   private readonly eventsDir: string;
+  private readonly analysisDir: string;
+  private readonly analysisEventsDir: string;
 
   constructor(private readonly dataDir: string) {
     this.uploadsDir = path.join(dataDir, "uploads");
@@ -46,7 +53,17 @@ export class LocalStorageService implements DocumentRepository {
     this.parsedDir = path.join(dataDir, "parsed");
     this.rawDir = path.join(dataDir, "raw");
     this.eventsDir = path.join(dataDir, "events");
-    for (const dir of [this.uploadsDir, this.recordsDir, this.parsedDir, this.rawDir, this.eventsDir]) {
+    this.analysisDir = path.join(dataDir, "analysis");
+    this.analysisEventsDir = path.join(dataDir, "analysis-events");
+    for (const dir of [
+      this.uploadsDir,
+      this.recordsDir,
+      this.parsedDir,
+      this.rawDir,
+      this.eventsDir,
+      this.analysisDir,
+      this.analysisEventsDir,
+    ]) {
       fs.mkdirSync(dir, { recursive: true });
     }
   }
@@ -144,6 +161,36 @@ export class LocalStorageService implements DocumentRepository {
     return JSON.parse(fs.readFileSync(target, "utf8")) as ParsedDocument;
   }
 
+  async saveAnalysisReport(report: AnalysisReport): Promise<void> {
+    this.assertSafeId(report.documentId);
+    const target = this.resolveInside(this.analysisDir, `${report.documentId}.json`);
+    atomicWriteJson(target, report);
+  }
+
+  async getAnalysisReport(documentId: string): Promise<AnalysisReport | null> {
+    if (!SAFE_ID_RE.test(documentId)) return null;
+    const target = this.resolveInside(this.analysisDir, `${documentId}.json`);
+    if (!fs.existsSync(target)) return null;
+    return JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisReport;
+  }
+
+  async appendAnalysisEvent(event: AnalysisEvent): Promise<void> {
+    this.assertSafeId(event.documentId);
+    const target = this.resolveInside(this.analysisEventsDir, `${event.documentId}.json`);
+    const existing = fs.existsSync(target)
+      ? (JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisEvent[])
+      : [];
+    existing.push(event);
+    atomicWriteJson(target, existing);
+  }
+
+  async getAnalysisEvents(documentId: string): Promise<AnalysisEvent[]> {
+    if (!SAFE_ID_RE.test(documentId)) return [];
+    const target = this.resolveInside(this.analysisEventsDir, `${documentId}.json`);
+    if (!fs.existsSync(target)) return [];
+    return JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisEvent[];
+  }
+
   async appendEvent(event: DocumentEvent): Promise<void> {
     this.assertSafeId(event.documentId);
     const target = this.resolveInside(this.eventsDir, `${event.documentId}.json`);
@@ -170,6 +217,8 @@ export class LocalStorageService implements DocumentRepository {
       this.resolveInside(this.parsedDir, `${documentId}.json`),
       this.resolveInside(this.rawDir, `${documentId}.json`),
       this.resolveInside(this.eventsDir, `${documentId}.json`),
+      this.resolveInside(this.analysisDir, `${documentId}.json`),
+      this.resolveInside(this.analysisEventsDir, `${documentId}.json`),
     ];
     for (const file of targets) {
       if (fs.existsSync(file)) fs.unlinkSync(file);

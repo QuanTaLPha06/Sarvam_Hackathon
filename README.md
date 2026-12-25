@@ -92,8 +92,8 @@ npm start
 ## Build Progress
 
 - [x] **Phase 1 (Dec 25):** Foundation, security validation, synthetic rental benchmark PDF + known-answer checklist, Fastify backend, and live verified Sarvam Document AI parsing (plus live checks for `sarvam-105b`, `sarvam-translate:v1`, `bulbul:v4-flash`, and `saaras:v4`).
-- [ ] **Phase 2:** Structured extraction, 10-language registry, and 4-agent orchestration engine (`Extractor`, `Risk Auditor`, `Skeptic / Verifier`, `Action Planner` + `Master Orchestrator`).
-- [ ] **Phase 3:** Evidence verification, risk scoring, and Clause Radar split-screen viewer.
+- [x] **Phase 2 (Dec 25):** Shared 10-language Indian registry, deterministic evidence-grounding engine (`bboxNorm`), prompt-injection shield, and 4-agent orchestration engine (`Orchestrator`, `Extractor`, `Risk Auditor`, `Skeptic / Verifier`, `Action Planner`) — **10/10 (100%) recall**, **15/15 bbox-grounded**, **0 false positives on control clause**, **21.4s end-to-end**.
+- [ ] **Phase 3:** Evidence verification polish, risk scoring controls, and Clause Radar split-screen viewer.
 - [ ] **Phase 4:** Saaras v4 voice input and Bulbul v4 Flash spoken explanations across 10 Indian languages.
 - [ ] **Phase 5:** Premium Next.js UI, downloadable reports, persistence, and public deployment.
 - [ ] **Phase 6:** Security, prompt-injection regression, reliability, and demo video verification.

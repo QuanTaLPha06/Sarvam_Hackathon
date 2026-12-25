@@ -6,7 +6,7 @@ export async function healthRoutes(app: FastifyInstance, opts: { config: AppConf
     return {
       status: "ok",
       service: "paperless-backend",
-      phase: 1,
+      phase: 2,
       sarvamConfigured: Boolean(opts.config.SARVAM_API_KEY),
       limits: {
         maxFileMb: opts.config.PAPERLESS_MAX_FILE_MB,

@@ -5,12 +5,15 @@ import { getConfig, type AppConfig } from "./config/env.js";
 import { LocalStorageService } from "./services/storage-service.js";
 import { SarvamService } from "./services/sarvam-service.js";
 import { DocumentService } from "./services/document-service.js";
+import { AgentOrchestrator } from "./services/agent-orchestrator.js";
 import { healthRoutes } from "./routes/health.js";
 import { documentRoutes } from "./routes/documents.js";
+import { analysisRoutes } from "./routes/analysis.js";
 
 export async function buildApp(config: AppConfig = getConfig()): Promise<{
   app: FastifyInstance;
   documentService: DocumentService;
+  orchestrator: AgentOrchestrator;
   storage: LocalStorageService;
 }> {
   const app = Fastify({
@@ -54,8 +57,11 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
     pollMaxAttempts: config.pollMaxAttempts,
   });
 
+  const orchestrator = new AgentOrchestrator(storage, sarvam);
+
   await app.register(healthRoutes, { config });
   await app.register(documentRoutes, { documentService });
+  await app.register(analysisRoutes, { orchestrator, storage });
 
   app.setErrorHandler((err, _req, reply) => {
     const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -64,7 +70,7 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
     return reply.code(status).send({ error: message });
   });
 
-  return { app, documentService, storage };
+  return { app, documentService, orchestrator, storage };
 }
 
 async function main() {
