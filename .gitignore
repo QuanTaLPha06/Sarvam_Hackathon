@@ -12,3 +12,6 @@ backend/data/
 *.tsbuildinfo
 __pycache__/
 *.pyc
+.vercel/
+
+.vercel

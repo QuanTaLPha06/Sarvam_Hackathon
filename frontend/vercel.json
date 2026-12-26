@@ -2,5 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "installCommand": "cd ../backend && npm install --no-audit --no-fund && cd ../frontend && npm install --no-audit --no-fund",
-  "buildCommand": "cd ../backend && npm run build && cd ../frontend && npm run build"
+  "buildCommand": "cd ../backend && npm run build && cd ../frontend && npm run build",
+  "outputDirectory": ".next"
 }
