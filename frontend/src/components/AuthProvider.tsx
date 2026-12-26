@@ -114,9 +114,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       async signOut() {
         const auth = getFirebaseAuth();
+        setAuthTokenProvider(null);
+        setActiveSessionOwner(null);
         if (!auth) return;
         await firebaseSignOut(auth);
-        setActiveSessionOwner(null);
       },
     }),
     [user, loading, configured]

@@ -225,9 +225,11 @@ export class DocumentService {
         const normalizedState = String(statusRes.status ?? "").toLowerCase();
 
         if (normalizedState === "processing" || normalizedState === "queued" || normalizedState === "pending" || normalizedState === "running") {
-          current.status = "processing";
-          current.updatedAt = new Date().toISOString();
-          await this.repo.saveRecord(current);
+          if (current.status !== "processing") {
+            current.status = "processing";
+            current.updatedAt = new Date().toISOString();
+            await this.repo.saveRecord(current);
+          }
           if (attempt === 1 || attempt % 3 === 0) {
             await this.emitEvent(
               current,

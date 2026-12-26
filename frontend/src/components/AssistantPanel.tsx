@@ -39,6 +39,7 @@ export function AssistantPanel({
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   async function handleSend(textOverride?: string) {
     const q = (textOverride ?? input).trim();
@@ -110,6 +111,14 @@ export function AssistantPanel({
 
   async function handleSpeak(idx: number, text: string, langCode: string) {
     setError(null);
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (speakingIdx === idx) {
+      setSpeakingIdx(null);
+      return;
+    }
     setSpeakingIdx(idx);
     try {
       const res = await speakText({
@@ -117,8 +126,15 @@ export function AssistantPanel({
         languageCode: hinglish ? "hi-IN" : langCode,
       });
       const audio = new Audio(`data:${res.mimeType};base64,${res.audioBase64}`);
-      audio.onended = () => setSpeakingIdx(null);
-      audio.onerror = () => setSpeakingIdx(null);
+      audioRef.current = audio;
+      audio.onended = () => {
+        if (audioRef.current === audio) audioRef.current = null;
+        setSpeakingIdx(null);
+      };
+      audio.onerror = () => {
+        if (audioRef.current === audio) audioRef.current = null;
+        setSpeakingIdx(null);
+      };
       await audio.play();
     } catch (err) {
       setSpeakingIdx(null);

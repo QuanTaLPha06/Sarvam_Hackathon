@@ -140,6 +140,26 @@ export const VerifierOutputSchema = z.object({
 });
 export type VerifierOutput = z.infer<typeof VerifierOutputSchema>;
 
+export const PrismMetricsSchema = z.object({
+  oneSidedProb: z.number().min(0).max(1),
+  severityScore: z.number().min(0).max(4),
+  severityMax: z.number().default(4),
+  severityConfidence: z.number().min(0).max(1),
+  recommendedAction: z.enum(["accept", "clarify", "renegotiate"]),
+  actionConfidence: z.number().min(0).max(1),
+  model: z.string().default("sarvam-prism"),
+});
+export type PrismMetrics = z.infer<typeof PrismMetricsSchema>;
+
+export const SecondOpinionSchema = z.object({
+  model: z.string(),
+  verdict: z.enum(["agree", "partial", "contest"]),
+  agrees: z.boolean(),
+  adjustedSeverity: SeveritySchema,
+  note: z.string(),
+});
+export type SecondOpinion = z.infer<typeof SecondOpinionSchema>;
+
 export const GroundedFindingSchema = RawRiskFindingSchema.extend({
   verificationStatus: VerificationStatusSchema,
   verifierNotes: z.string(),
@@ -148,6 +168,8 @@ export const GroundedFindingSchema = RawRiskFindingSchema.extend({
   matchScore: z.number().min(0).max(1),
   matchedBlockIds: z.array(z.string()),
   matchedBboxNorm: z.array(BoundingBoxSchema),
+  prism: PrismMetricsSchema.optional(),
+  secondOpinion: SecondOpinionSchema.optional(),
 });
 export type GroundedFinding = z.infer<typeof GroundedFindingSchema>;
 
@@ -214,11 +236,44 @@ export const AnalysisReportSchema = z.object({
   actionPlan: ActionPlanSchema.nullable(),
   promptInjectionDetected: z.boolean(),
   promptInjectionNotes: z.array(z.string()),
+  cleanControlNotes: z.array(z.string()).optional(),
+  documentIntegrityNotes: z.array(z.string()).optional(),
+  prismSummary: z
+    .object({
+      model: z.string(),
+      scoredCount: z.number().int().nonnegative(),
+      avgOneSidedProb: z.number().min(0).max(1),
+      renegotiateCount: z.number().int().nonnegative(),
+    })
+    .optional(),
+  secondOpinionSummary: z
+    .object({
+      model: z.string(),
+      totalReviewed: z.number().int().nonnegative(),
+      agreedCount: z.number().int().nonnegative(),
+      contestedCount: z.number().int().nonnegative(),
+      partialCount: z.number().int().nonnegative(),
+      note: z.string().optional(),
+    })
+    .optional(),
   agentStatuses: z.array(AgentExecutionRecordSchema),
   disclaimer: z.string(),
   lastError: z.string().nullable(),
 });
 export type AnalysisReport = z.infer<typeof AnalysisReportSchema>;
+
+export const PromiseCheckItemSchema = z.object({
+  promise: z.string(),
+  status: z.enum(["confirmed", "contradicted", "missing_in_contract"]),
+  pageNumber: z.number().int().positive().nullable().default(null),
+  clauseId: z.string().nullable().default(null),
+  contractExcerpt: z.string().default(""),
+  explanation: z.string(),
+  suggestedClause: z.string().default(""),
+  groundingVerified: z.boolean().default(false),
+  matchedBboxNorm: z.array(BoundingBoxSchema).default([]),
+});
+export type PromiseCheckItem = z.infer<typeof PromiseCheckItemSchema>;
 
 export const PAPERLESS_DISCLAIMER =
   "PAPERLESS identifies potential concerns, ambiguities, and missing protections based on the uploaded document. It does not provide legal advice or definitive legal conclusions. Consult a qualified professional before signing high-stakes agreements.";

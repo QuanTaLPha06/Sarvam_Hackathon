@@ -10,15 +10,40 @@ Upload a rental agreement, insurance policy, loan contract, or government docume
 
 ---
 
-## Sarvam AI Stack (All 5 Products — Verified Live)
+## Sarvam AI Stack (All 8 Products — Verified Live)
 
 | Capability | Sarvam Product | Model / Endpoint |
 |---|---|---|
 | Document reading (PDF, scans, photos, layout & `bbox_norm`) | **Sarvam Vision / Document AI** | `POST /doc-ai/v1/job/parse` |
-| Multi-agent intelligence & grounded Q&A | **Sarvam 105B** | `POST /v2/chat/completions` |
+| Multi-agent intelligence & grounded Q&A | **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b`) |
+| System-1 calibrated risk scoring (`noul`, `score`, `choice`) | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) |
+| Independent cross-model adversarial second opinion | **Token Factory** | `POST /v2/chat/completions` (`gemma4`) |
+| Verbal promise voice memos → clean text | **Sarvam Dictate** | `POST /v2/dictate` (`dictate-v1`) |
 | Voice question input (incl. Hinglish `codemix`) | **Saaras v4** | `POST /speech-to-text` (`saaras:v4`) |
-| Spoken risk explanations | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`) |
+| Spoken risk explanations & 60s voice briefs | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`) |
 | Multilingual explanations & report translation | **Sarvam-Translate v1** | `POST /translate` (`sarvam-translate:v1`) |
+
+```mermaid
+flowchart LR
+  U["Upload PDF / Scan / Photo"] --> V["Sarvam Vision (Document AI)"]
+  V --> O["Master Orchestrator (Sarvam 105B)"]
+  O --> E["01. Extractor (105B)"]
+  O --> R["02. Risk Auditor (105B)"]
+  E --> S["03. Skeptic Verifier (105B + Vision bbox)"]
+  R --> S
+  S --> P["Sarvam Prism (/v2/systemone)"]
+  S --> TF["Token Factory (gemma4 Second Opinion)"]
+  P --> A["04. Action Planner (105B)"]
+  TF --> A
+  A --> CR["Clause Radar + Fair Redline + Report"]
+  D["Broker Call Audio / Notes"] --> DT["Sarvam Dictate (/v2/dictate)"]
+  DT --> PC["Promise vs. Written Contract Checker"]
+  PC --> CR
+  Q["Voice / Text Question"] --> SA["Saaras v4 STT"]
+  SA --> CR
+  CR --> TR["Sarvam-Translate v1 (10 Languages)"]
+  TR --> BB["Bulbul v4 Flash TTS"]
+```
 
 ### Verified 10 Indian Languages (+ `en-IN` & Hinglish)
 Hindi (`hi-IN`) · Marathi (`mr-IN`) · Bengali (`bn-IN`) · Tamil (`ta-IN`) · Telugu (`te-IN`) · Gujarati (`gu-IN`) · Kannada (`kn-IN`) · Malayalam (`ml-IN`) · Punjabi (`pa-IN`) · Odia (`od-IN`)
@@ -50,8 +75,10 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 | `POST` | `/api/documents/:id/findings/:findingId/redline` | Fair clause rewrite ("Before vs. After" diff) via Sarvam 105B |
 | `POST` | `/api/documents/:id/voice-brief` | 60-second multilingual spoken briefing (`105B` + `Translate` + `Bulbul v4 Flash`) |
 | `GET` | `/api/documents/:id/report?format=md\|json` | Downloadable Document Intelligence Report (+ printable `/documents/[id]/report`) |
-| `POST` | `/api/voice/transcribe` | Saaras v4 voice-to-text (REST up to 30s) |
-| `POST` | `/api/voice/speak` | Bulbul v4 Flash spoken explanation synthesis |
+| `POST` | `/api/documents/:id/promises/check` | Verbal Promise vs. Written Contract Checker (`Sarvam Dictate` + `105B` + `bboxNorm`) |
+| `POST` | `/api/voice/dictate` | Clean voice memo dictation (`Sarvam Dictate /v2/dictate`) |
+| `POST` | `/api/voice/transcribe` | Saaras v4 voice-to-text (REST up to 30s, auth + magic-byte validated) |
+| `POST` | `/api/voice/speak` | Bulbul v4 Flash spoken explanation synthesis (auth validated) |
 
 ---
 
@@ -137,6 +164,6 @@ npm run benchmark:rental  # Runs full 4-agent benchmark vs ground-truth checklis
 
 - [x] **Day 1 (Dec 25) — Full-Stack Vertical Slice Complete:** Backend (`Document AI` + `Sarvam 105B` 4-agent engine + `Sarvam-Translate v1` across 10 Indian languages + `Saaras v4` STT + `Bulbul v4 Flash` TTS + file streaming + `.md`/`.json` reports), quiet-luxury editorial Next.js 15 UI (`/` + `/dashboard` + resizable `/documents/[id]` Clause Radar & Risk Report), and Firebase Auth (`/login` Email + Google).
 - [x] **Day 2 (Dec 26) — Multi-Category Suite, Calibration & New Features Verified Live:** Added 4 synthetic Indian PDFs, multi-sample API & Dashboard picker, RS256 Firebase ID token verification, Fair Clause Redline rewriter, 60s Multilingual Voice Brief, editorial Print-to-PDF memo (`/documents/[id]/report`), `evidenceType` schema hardening, and calibrated `Risk Auditor`/`Skeptic Verifier` (**fair control lease dropped `83/100` → `3/100`, `0` false highs**; **5/5 auto-classification**; **34/34 bbox-grounded**; **15/15 unit tests**).
-- [ ] **Day 3 (Dec 27):** Deploy live public link (frontend + backend), tighten insurance recall further if desired, and run full multi-viewport browser QA.
-- [ ] **Day 4 (Dec 28):** Public deployment (live link), mobile responsiveness, and security/reliability regression pass.
+- [x] **Day 3 (Dec 27) — Full Codebase Bug Audit + 3 New Sarvam Products (8/8 Live):** Fixed 27 audited bugs across auth, SSE isolation, audio validation, Firestore warm reuse, concurrent event locks, `Promise.allSettled` race safety, XML fence truncation, evidence-matcher scoring, split prompt-injection detection, PDF.js cleanup, overlapping audio playback, and editable draft copy. Added **Sarvam Prism** calibrated probabilities (`/v2/systemone`), **Token Factory (`gemma4`)** independent cross-model second opinion, and **Sarvam Dictate** Verbal Promise vs. Written Contract Checker (`/api/documents/:id/promises/check` + workspace **Promises** tab).
+- [ ] **Day 4 (Dec 28):** Mobile responsiveness, demo video prep, and security/reliability regression pass.
 - [ ] **Day 5 (Dec 29–30):** Demo video recording, final polish, and final submission.

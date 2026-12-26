@@ -16,6 +16,12 @@ export function renderMarkdownReport(doc: DocumentRecord, report: AnalysisReport
   lines.push(`- **Verified Findings:** ${report.riskSummary.totalActiveFindings} (${report.riskSummary.highCount} high, ${report.riskSummary.mediumCount} medium, ${report.riskSummary.lowCount} low, ${report.riskSummary.contradictionCount} contradiction(s))`);
   lines.push(`- **Evidence Grounding:** ${report.riskSummary.groundedCount}/${report.riskSummary.totalActiveFindings} findings matched to Sarvam Vision bounding boxes`);
   lines.push(`- **Prompt-Injection Shield:** ${report.promptInjectionDetected ? `Quarantined ${report.promptInjectionNotes.length} embedded instruction-like passage(s)` : "No override attempts detected"}`);
+  if (report.prismSummary) {
+    lines.push(`- **Sarvam Prism Calibration:** ${report.prismSummary.scoredCount} finding(s) scored · Avg P(one-sided): ${Math.round(report.prismSummary.avgOneSidedProb * 100)}% · ${report.prismSummary.renegotiateCount} flagged renegotiate`);
+  }
+  if (report.secondOpinionSummary) {
+    lines.push(`- **Independent Second Opinion (${report.secondOpinionSummary.model}):** ${report.secondOpinionSummary.agreedCount} agreed · ${report.secondOpinionSummary.partialCount} partial · ${report.secondOpinionSummary.contestedCount} contested`);
+  }
   lines.push(`- **Generated At:** ${report.completedAt ?? new Date().toISOString()}`);
   lines.push(``);
 
@@ -66,6 +72,12 @@ export function renderMarkdownReport(doc: DocumentRecord, report: AnalysisReport
     if (f.contradictsClause) {
       lines.push(`- **Contradicts:** ${f.contradictsClause}`);
     }
+    if (f.prism) {
+      lines.push(`- **Sarvam Prism Calibration:** P(one-sided) ${Math.round(f.prism.oneSidedProb * 100)}% · Severity ${f.prism.severityScore.toFixed(1)}/${f.prism.severityMax} · Action: \`${f.prism.recommendedAction}\` (${Math.round(f.prism.actionConfidence * 100)}% conf.)`);
+    }
+    if (f.secondOpinion) {
+      lines.push(`- **Second Opinion (${f.secondOpinion.model}):** \`${f.secondOpinion.verdict.toUpperCase()}\` — ${f.secondOpinion.note}`);
+    }
     lines.push(`- **Source Excerpt:** "${f.sourceExcerpt}"`);
     lines.push(`- **Explanation:** ${f.explanation}`);
     lines.push(`- **Potential Consequence:** ${f.potentialConsequence}`);
@@ -95,19 +107,27 @@ export function renderMarkdownReport(doc: DocumentRecord, report: AnalysisReport
     if (report.actionPlan.communicationDrafts.length) {
       lines.push(`### Editable Communication Drafts`);
       for (const draft of report.actionPlan.communicationDrafts) {
+        const fence = draft.body.includes("```") ? "````" : "```";
         lines.push(`#### ${draft.channel.toUpperCase()} — ${draft.purpose}`);
         if (draft.subject) lines.push(`**Subject:** ${draft.subject}\n`);
-        lines.push("```text");
+        lines.push(`${fence}text`);
         lines.push(draft.body);
-        lines.push("```");
+        lines.push(fence);
         lines.push(``);
       }
     }
   }
 
-  if (report.promptInjectionDetected) {
+  if (report.cleanControlNotes && report.cleanControlNotes.length > 0) {
+    lines.push(`## Balanced / Standard Clauses Noted`);
+    for (const note of report.cleanControlNotes) lines.push(`- ${note}`);
+    lines.push(``);
+  }
+
+  if (report.promptInjectionDetected || (report.documentIntegrityNotes && report.documentIntegrityNotes.length > 0)) {
     lines.push(`## Document Security Notes`);
     for (const note of report.promptInjectionNotes) lines.push(`- ${note}`);
+    for (const note of report.documentIntegrityNotes ?? []) lines.push(`- ${note}`);
     lines.push(``);
   }
 

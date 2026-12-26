@@ -7,7 +7,7 @@ import { SAMPLE_BY_ID, SAMPLE_DOCUMENTS } from "../config/samples.js";
 import { DocumentCategorySchema } from "../types/document.js";
 import { FileValidationError } from "../utils/file-validation.js";
 import type { DocumentService } from "../services/document-service.js";
-import { extractVerifiedSession } from "../services/auth-service.js";
+import { resolveRequestSession, resolveSseSession } from "../services/auth-service.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function resolveSamplesDir(): string {
@@ -24,25 +24,9 @@ function resolveSamplesDir(): string {
   return candidates[0];
 }
 const SAMPLES_DIR = resolveSamplesDir();
-const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "paperless-a2d86";
 
-const SESSION_ID_RE = /^[a-zA-Z0-9_-]{12,64}$/;
-
-async function resolveSessionId(req: FastifyRequest, reply: FastifyReply): Promise<string> {
-  const verifiedUidSession = await extractVerifiedSession(
-    req.headers.authorization,
-    FIREBASE_PROJECT_ID
-  );
-  if (verifiedUidSession) return verifiedUidSession;
-
-  const headerVal = req.headers["x-session-id"];
-  const raw = Array.isArray(headerVal) ? headerVal[0] : headerVal;
-  if (raw && SESSION_ID_RE.test(raw.trim())) {
-    return raw.trim();
-  }
-  const generated = `sess_${crypto.randomBytes(12).toString("hex")}`;
-  reply.header("x-session-id", generated);
-  return generated;
+async function resolveSessionId(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
+  return resolveRequestSession(req, reply, { allowCreate: true });
 }
 
 export async function documentRoutes(
@@ -57,6 +41,7 @@ export async function documentRoutes(
 
   app.post("/api/documents", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const data = await req.file();
     if (!data) {
       return reply.code(400).send({ error: "No file uploaded. Use multipart/form-data field 'file'." });
@@ -80,6 +65,13 @@ export async function documentRoutes(
         language,
         waitForCompletion: wait,
       });
+      if (wait && (doc.status === "failed" || doc.status === "rejected")) {
+        return reply.code(502).send({
+          sessionId,
+          error: doc.lastError || `Document parsing ended with status '${doc.status}'.`,
+          document: doc,
+        });
+      }
       return reply.code(wait ? 200 : 202).send({ sessionId, document: doc });
     } catch (err) {
       if (err instanceof FileValidationError) {
@@ -93,6 +85,7 @@ export async function documentRoutes(
     "/api/documents/sample",
     async (req, reply) => {
       const sessionId = await resolveSessionId(req, reply);
+      if (!sessionId) return;
       const requestedId = (req.body?.sampleId ?? "rental").trim();
       const meta = SAMPLE_BY_ID.get(requestedId as typeof SAMPLE_DOCUMENTS[number]["id"]);
       if (!meta) {
@@ -112,18 +105,27 @@ export async function documentRoutes(
         language: "en-IN",
         waitForCompletion: wait,
       });
+      if (wait && (doc.status === "failed" || doc.status === "rejected")) {
+        return reply.code(502).send({
+          sessionId,
+          error: doc.lastError || `Sample parsing ended with status '${doc.status}'.`,
+          document: doc,
+        });
+      }
       return reply.code(wait ? 200 : 202).send({ sessionId, document: doc });
     }
   );
 
   app.get("/api/documents", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const documents = await documentService.listDocuments(sessionId);
     return { sessionId, documents };
   });
 
   app.get<{ Params: { id: string } }>("/api/documents/:id", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const doc = await documentService.getDocument(sessionId, req.params.id, true);
     if (!doc) {
       return reply.code(404).send({ error: "Document not found." });
@@ -133,6 +135,7 @@ export async function documentRoutes(
 
   app.get<{ Params: { id: string } }>("/api/documents/:id/file", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const file = await documentService.getOriginalFile(sessionId, req.params.id);
     if (!file) {
       return reply.code(404).send({ error: "Document file not found." });
@@ -145,6 +148,7 @@ export async function documentRoutes(
 
   app.post<{ Params: { id: string } }>("/api/documents/:id/retry", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const doc = await documentService.retryDocument(sessionId, req.params.id);
     if (!doc) {
       return reply.code(404).send({ error: "Document not found." });
@@ -152,14 +156,11 @@ export async function documentRoutes(
     return reply.code(202).send({ document: doc });
   });
 
-  app.get<{ Params: { id: string }; Querystring: { sessionId?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { sessionId?: string; token?: string } }>(
     "/api/documents/:id/events",
     async (req, reply) => {
-      const querySession = req.query?.sessionId?.trim();
-      const sessionId =
-        querySession && SESSION_ID_RE.test(querySession)
-          ? querySession
-          : await resolveSessionId(req, reply);
+      const sessionId = await resolveSseSession(req, reply, req.query);
+      if (!sessionId) return;
 
       const doc = await documentService.getDocument(sessionId, req.params.id, false);
       if (!doc) {
@@ -214,6 +215,7 @@ export async function documentRoutes(
 
   app.delete<{ Params: { id: string } }>("/api/documents/:id", async (req, reply) => {
     const sessionId = await resolveSessionId(req, reply);
+    if (!sessionId) return;
     const ok = await documentService.deleteDocument(sessionId, req.params.id);
     if (!ok) {
       return reply.code(404).send({ error: "Document not found." });

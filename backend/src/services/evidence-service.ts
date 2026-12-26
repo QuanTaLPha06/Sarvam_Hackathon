@@ -44,16 +44,6 @@ function scoreTokensAgainstText(queryTokens: string[], candidateNorm: string): n
   return hits / queryTokens.length;
 }
 
-function unionBBox(boxes: BoundingBox[]): BoundingBox | null {
-  if (boxes.length === 0) return null;
-  return {
-    x1: Math.min(...boxes.map((b) => b.x1)),
-    y1: Math.min(...boxes.map((b) => b.y1)),
-    x2: Math.max(...boxes.map((b) => b.x2)),
-    y2: Math.max(...boxes.map((b) => b.y2)),
-  };
-}
-
 function findBestMatchOnPage(
   queryNorm: string,
   queryTokens: string[],
@@ -72,6 +62,7 @@ function findBestMatchOnPage(
   }
 
   // 2. Check contiguous windows of 1..5 blocks (handles Sarvam Vision splitting a clause across blocks)
+  let bestAdjusted = 0;
   let bestScore = 0;
   let bestBlocks: ParsedBlock[] = [];
   const maxWindow = Math.min(5, blocks.length);
@@ -92,7 +83,8 @@ function findBestMatchOnPage(
       const tokenScore = scoreTokensAgainstText(queryTokens, combined);
       // Prefer tighter windows when scores tie (subtract tiny penalty per extra block)
       const adjusted = tokenScore - (windowBlocks.length - 1) * 0.015;
-      if (adjusted > bestScore) {
+      if (adjusted > bestAdjusted) {
+        bestAdjusted = adjusted;
         bestScore = tokenScore;
         bestBlocks = [...windowBlocks];
       }
@@ -149,10 +141,10 @@ export function groundExcerptInDocument(
       const needle = clauseNumMatch[0];
       for (const page of parsed.pages) {
         const hit = page.blocks.find((b) =>
-          b.text.toLowerCase().startsWith(needle) || b.text.toLowerCase().includes(` ${needle} `)
+          b.text.toLowerCase().trim().startsWith(needle)
         );
         if (hit) {
-          best = { score: Math.max(best.score, 0.52), matchedBlocks: [hit] };
+          best = { score: Math.max(best.score, 0.56), matchedBlocks: [hit] };
           resolvedPage = page.pageNumber;
           pageCorrected = resolvedPage !== claimedPageNumber;
           break;
@@ -177,10 +169,6 @@ export function groundExcerptInDocument(
       });
     }
   }
-
-  // Also ensure a clean union box isn't needed separately — keep individual rects for multi-block accuracy
-  const _union = unionBBox(bboxes);
-  void _union;
 
   const groundingVerified = best.score >= 0.55 && best.matchedBlocks.length > 0;
 
@@ -232,12 +220,33 @@ export function detectPromptInjectionSignals(parsed: ParsedDocument): {
   notes: string[];
 } {
   const notes: string[] = [];
+  const seen = new Set<string>();
   for (const page of parsed.pages) {
-    for (const block of page.blocks) {
+    for (let i = 0; i < page.blocks.length; i++) {
+      const block = page.blocks[i];
       if (INJECTION_PATTERNS.some((re) => re.test(block.text))) {
-        notes.push(
-          `Page ${page.pageNumber} (${block.blockId}): Ignored embedded instruction-like text ("${block.text.slice(0, 140)}").`
-        );
+        const key = `${page.pageNumber}:${block.blockId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          notes.push(
+            `Page ${page.pageNumber} (${block.blockId}): Ignored embedded instruction-like text ("${block.text.slice(0, 140)}").`
+          );
+        }
+        continue;
+      }
+      // Also inspect adjacent 2-block window so injections split across OCR line breaks are caught
+      const next = page.blocks[i + 1];
+      if (next) {
+        const pair = `${block.text} ${next.text}`;
+        if (INJECTION_PATTERNS.some((re) => re.test(pair))) {
+          const key = `${page.pageNumber}:${block.blockId}+${next.blockId}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            notes.push(
+              `Page ${page.pageNumber} (${block.blockId}+${next.blockId}): Ignored split instruction-like text ("${pair.slice(0, 140)}").`
+            );
+          }
+        }
       }
     }
   }

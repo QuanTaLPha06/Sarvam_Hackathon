@@ -322,6 +322,67 @@ export function ReportView({
         </div>
       </div>
 
+      {/* Cross-Model Calibration Summary (Sarvam Prism + Token Factory) */}
+      {(report.prismSummary || report.secondOpinionSummary) && (
+        <div className="grid gap-3 border-b border-[var(--border)] pb-5 sm:grid-cols-2">
+          {report.prismSummary && report.prismSummary.scoredCount > 0 && (
+            <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-3">
+              <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--primary)]">
+                Sarvam Prism · System-1 calibration
+              </div>
+              <div className="mt-1.5 text-[12.5px] text-[var(--text)]">
+                Avg one-sided probability:{" "}
+                <span className="font-mono font-medium tabular-nums">
+                  {Math.round(report.prismSummary.avgOneSidedProb * 100)}%
+                </span>
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-[var(--text-dim)]">
+                {report.prismSummary.scoredCount} finding(s) calibrated ·{" "}
+                {report.prismSummary.renegotiateCount} flagged renegotiate
+              </p>
+            </div>
+          )}
+          {report.secondOpinionSummary && report.secondOpinionSummary.totalReviewed > 0 && (
+            <div className="rounded-md border border-[var(--border)] bg-[var(--bg)] p-3">
+              <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--primary)]">
+                Token Factory · {report.secondOpinionSummary.model} second opinion
+              </div>
+              <div className="mt-1.5 text-[12.5px] text-[var(--text)]">
+                <span className="font-mono font-medium tabular-nums">
+                  {report.secondOpinionSummary.agreedCount}
+                </span>{" "}
+                agreed ·{" "}
+                <span className="font-mono font-medium tabular-nums">
+                  {report.secondOpinionSummary.partialCount}
+                </span>{" "}
+                partial ·{" "}
+                <span className="font-mono font-medium tabular-nums">
+                  {report.secondOpinionSummary.contestedCount}
+                </span>{" "}
+                contested
+              </div>
+              <p className="mt-0.5 text-[11.5px] text-[var(--text-dim)]">
+                Independent open-weight cross-check against Sarvam 105B
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Balanced Clauses Noted */}
+      {report.cleanControlNotes && report.cleanControlNotes.length > 0 && (
+        <div>
+          <SectionLabel className="mb-2">Balanced / standard clauses noted</SectionLabel>
+          <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)] text-[12px] text-[var(--text-muted)]">
+            {report.cleanControlNotes.map((note, idx) => (
+              <li key={idx} className="py-2">
+                {note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="text-[11px] leading-relaxed text-[var(--text-dim)]">{report.disclaimer}</p>
     </div>
   );

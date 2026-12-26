@@ -53,6 +53,7 @@ export function ClauseRadarViewer({
   useEffect(() => {
     if (!isPdf || !fileBlobUrl) return;
     let cancelled = false;
+    let loadedDoc: { destroy?: () => Promise<void> } | null = null;
     (async () => {
       try {
         setRenderError(null);
@@ -60,7 +61,11 @@ export function ClauseRadarViewer({
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
         const loadingTask = pdfjs.getDocument(fileBlobUrl);
         const doc = await loadingTask.promise;
-        if (cancelled) return;
+        if (cancelled) {
+          void doc.destroy?.();
+          return;
+        }
+        loadedDoc = doc;
         setPdfDoc(doc);
         setTotalPages(doc.numPages);
       } catch (err) {
@@ -71,6 +76,7 @@ export function ClauseRadarViewer({
     })();
     return () => {
       cancelled = true;
+      void loadedDoc?.destroy?.();
     };
   }, [isPdf, fileBlobUrl]);
 

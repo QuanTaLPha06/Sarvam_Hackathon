@@ -3,6 +3,7 @@ import type {
   AnalysisReport,
   AskResponse,
   DocumentRecord,
+  PromiseCheckResponse,
   SupportedLanguage,
 } from "./types";
 
@@ -34,18 +35,27 @@ export function getOrCreateSessionId(): string {
   return existing;
 }
 
+export async function getActiveIdToken(): Promise<string | null> {
+  if (!idTokenProvider) return null;
+  try {
+    return await idTokenProvider();
+  } catch {
+    return null;
+  }
+}
+
+export async function buildSseAuthQuery(): Promise<string> {
+  const token = await getActiveIdToken();
+  if (token) return `token=${encodeURIComponent(token)}`;
+  return `sessionId=${encodeURIComponent(getOrCreateSessionId())}`;
+}
+
 async function authHeaders(extra?: HeadersInit): Promise<HeadersInit> {
   const headers: Record<string, string> = {
     "x-session-id": getOrCreateSessionId(),
   };
-  if (idTokenProvider) {
-    try {
-      const tok = await idTokenProvider();
-      if (tok) headers["Authorization"] = `Bearer ${tok}`;
-    } catch {
-      // Fall back cleanly to guest/session header if token refresh fails
-    }
-  }
+  const tok = await getActiveIdToken();
+  if (tok) headers["Authorization"] = `Bearer ${tok}`;
   return { ...headers, ...(extra as Record<string, string> | undefined) };
 }
 
@@ -227,7 +237,7 @@ export async function speakText(payload: {
 }): Promise<{ audioBase64: string; mimeType: string }> {
   const res = await fetch(`${API_BASE}/api/voice/speak`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       text: payload.text.slice(0, 2400),
       languageCode: payload.languageCode,
@@ -251,11 +261,52 @@ export async function transcribeAudio(
 
   const res = await fetch(`${API_BASE}/api/voice/transcribe`, {
     method: "POST",
+    headers: await authHeaders(),
     body: form,
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Transcription failed.");
   return data;
+}
+
+export async function checkPromisesText(
+  documentId: string,
+  promisesText: string
+): Promise<PromiseCheckResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/promises/check`,
+    {
+      method: "POST",
+      headers: await authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ promisesText }),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Promise check failed.");
+  return data as PromiseCheckResponse;
+}
+
+export async function checkPromisesAudio(
+  documentId: string,
+  audioBlob: Blob,
+  filename = "broker-promise.webm",
+  languageCode?: string
+): Promise<PromiseCheckResponse> {
+  const form = new FormData();
+  form.append("file", audioBlob, filename);
+  if (languageCode) form.append("languageCode", languageCode);
+
+  const res = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/promises/check`,
+    {
+      method: "POST",
+      headers: await authHeaders(),
+      body: form,
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Voice promise check failed.");
+  return data as PromiseCheckResponse;
 }
 
 export interface RedlineResponse {

@@ -42,12 +42,46 @@ export interface ChatMessage {
 }
 
 export interface ChatCompletionOptions {
-  model?: "sarvam-105b" | "sarvam-105b-conversations";
+  model?: string;
   messages: ChatMessage[];
   temperature?: number;
   max_tokens?: number;
   reasoning_effort?: "none" | "low" | "medium" | "high" | "max";
   response_format?: { type: "json_object" } | { type: "text" };
+}
+
+export interface PrismQuestionNoul {
+  type: "noul";
+  instructions: string;
+}
+
+export interface PrismQuestionScore {
+  type: "score";
+  instructions: string;
+  criteria: string[];
+}
+
+export interface PrismQuestionChoice {
+  type: "choice";
+  instructions: string;
+  criteria: Record<string, string>;
+}
+
+export type PrismQuestion = PrismQuestionNoul | PrismQuestionScore | PrismQuestionChoice;
+
+export interface PrismEvaluateResult {
+  model: string;
+  answers: Record<string, unknown>;
+  usage?: Record<string, number>;
+}
+
+export interface DictateResult {
+  text: string;
+  transcript: string;
+  languageCode?: string;
+  model: string;
+  durationSec?: number;
+  requestId?: string;
 }
 
 export interface ChatCompletionResult {
@@ -301,7 +335,16 @@ export class SarvamService {
         }
 
         if (!rawText) return {} as T;
-        return JSON.parse(rawText) as T;
+        try {
+          return JSON.parse(rawText) as T;
+        } catch {
+          throw new SarvamApiError(
+            `Sarvam API ${endpoint} returned invalid JSON (status ${res.status}).`,
+            502,
+            "INVALID_JSON_RESPONSE",
+            false
+          );
+        }
       } catch (err) {
         clearTimeout(timer);
         if (err instanceof SarvamApiError) {
@@ -410,18 +453,21 @@ export class SarvamService {
     sourceLanguageCode: string;
     targetLanguageCode: string;
     model?: "sarvam-translate:v1" | "mayura:v1";
+    mode?: "formal" | "modern-colloquial" | "classic-colloquial" | "code-mixed";
   }): Promise<{ translatedText: string; requestId?: string }> {
     const model = params.model ?? "sarvam-translate:v1";
+    const body: Record<string, unknown> = {
+      input: params.input,
+      source_language_code: params.sourceLanguageCode,
+      target_language_code: params.targetLanguageCode,
+      model,
+    };
+    body.mode = model === "sarvam-translate:v1" ? "formal" : params.mode ?? "formal";
+
     const res = await this.requestJson<Record<string, unknown>>("/translate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        input: params.input,
-        source_language_code: params.sourceLanguageCode,
-        target_language_code: params.targetLanguageCode,
-        model,
-        mode: "formal",
-      }),
+      body: JSON.stringify(body),
     });
     return {
       translatedText: String(res.translated_text ?? ""),
@@ -479,6 +525,65 @@ export class SarvamService {
     return {
       transcript: String(res.transcript ?? ""),
       languageCode: typeof res.language_code === "string" ? res.language_code : undefined,
+      requestId: typeof res.request_id === "string" ? res.request_id : undefined,
+    };
+  }
+
+  /**
+   * Sarvam Prism (System-1 Decision Model API) — calibrated probabilities without free-form text generation.
+   */
+  async prismEvaluate(params: {
+    state: string;
+    questions: Record<string, PrismQuestion>;
+    model?: "sarvam-prism";
+  }): Promise<PrismEvaluateResult> {
+    const res = await this.requestJson<Record<string, unknown>>("/v2/systemone", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: params.model ?? "sarvam-prism",
+        state: params.state,
+        questions: params.questions,
+      }),
+    });
+    return {
+      model: typeof res.model === "string" ? res.model : "sarvam-prism",
+      answers: asRecord(res.answers) ?? {},
+      usage: asRecord(res.usage) as Record<string, number> | undefined,
+    };
+  }
+
+  /**
+   * Sarvam Dictate — converts short voice memos (<=30s, <=10MB) into clean formatted text.
+   */
+  async dictate(params: {
+    buffer: Buffer;
+    filename: string;
+    mimeType: string;
+    languageCode?: string;
+    vocabulary?: string[];
+  }): Promise<DictateResult> {
+    const form = new FormData();
+    form.append(
+      "file",
+      new Blob([new Uint8Array(params.buffer)], { type: params.mimeType }),
+      params.filename
+    );
+    if (params.languageCode) form.append("language_code", params.languageCode);
+    if (params.vocabulary && params.vocabulary.length > 0) {
+      form.append("vocabulary", JSON.stringify(params.vocabulary.slice(0, 1000)));
+    }
+    const res = await this.requestJson<Record<string, unknown>>("/v2/dictate", {
+      method: "POST",
+      body: form,
+    });
+    const usage = asRecord(res.usage);
+    return {
+      text: String(res.text ?? res.transcript ?? "").trim(),
+      transcript: String(res.transcript ?? res.text ?? "").trim(),
+      languageCode: typeof res.language_code === "string" ? res.language_code : undefined,
+      model: typeof res.model === "string" ? res.model : "dictate-v1",
+      durationSec: typeof usage?.audio_duration_s === "number" ? usage.audio_duration_s : undefined,
       requestId: typeof res.request_id === "string" ? res.request_id : undefined,
     };
   }

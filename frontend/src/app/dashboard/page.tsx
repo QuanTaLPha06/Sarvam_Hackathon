@@ -113,6 +113,7 @@ export default function DashboardPage() {
   }
 
   async function handleDelete(id: string) {
+    if (!confirm("Permanently delete this document and its analysis?")) return;
     try {
       await deleteDocument(id);
       setDocs((prev) => prev.filter((d) => d.id !== id));

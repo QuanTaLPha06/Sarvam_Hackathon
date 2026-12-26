@@ -46,6 +46,7 @@ export class LocalStorageService implements DocumentRepository {
   private readonly eventsDir: string;
   private readonly analysisDir: string;
   private readonly analysisEventsDir: string;
+  private readonly writeLocks = new Map<string, Promise<void>>();
 
   constructor(private readonly dataDir: string) {
     this.uploadsDir = path.join(dataDir, "uploads");
@@ -174,14 +175,34 @@ export class LocalStorageService implements DocumentRepository {
     return JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisReport;
   }
 
+  private async withWriteLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeLocks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.writeLocks.set(key, prev.then(() => next));
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (this.writeLocks.get(key) === next) {
+        this.writeLocks.delete(key);
+      }
+    }
+  }
+
   async appendAnalysisEvent(event: AnalysisEvent): Promise<void> {
     this.assertSafeId(event.documentId);
-    const target = this.resolveInside(this.analysisEventsDir, `${event.documentId}.json`);
-    const existing = fs.existsSync(target)
-      ? (JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisEvent[])
-      : [];
-    existing.push(event);
-    atomicWriteJson(target, existing);
+    await this.withWriteLock(`analysis-events:${event.documentId}`, async () => {
+      const target = this.resolveInside(this.analysisEventsDir, `${event.documentId}.json`);
+      const existing = fs.existsSync(target)
+        ? (JSON.parse(fs.readFileSync(target, "utf8")) as AnalysisEvent[])
+        : [];
+      existing.push(event);
+      atomicWriteJson(target, existing);
+    });
   }
 
   async getAnalysisEvents(documentId: string): Promise<AnalysisEvent[]> {
@@ -193,12 +214,14 @@ export class LocalStorageService implements DocumentRepository {
 
   async appendEvent(event: DocumentEvent): Promise<void> {
     this.assertSafeId(event.documentId);
-    const target = this.resolveInside(this.eventsDir, `${event.documentId}.json`);
-    const existing = fs.existsSync(target)
-      ? (JSON.parse(fs.readFileSync(target, "utf8")) as DocumentEvent[])
-      : [];
-    existing.push(event);
-    atomicWriteJson(target, existing);
+    await this.withWriteLock(`events:${event.documentId}`, async () => {
+      const target = this.resolveInside(this.eventsDir, `${event.documentId}.json`);
+      const existing = fs.existsSync(target)
+        ? (JSON.parse(fs.readFileSync(target, "utf8")) as DocumentEvent[])
+        : [];
+      existing.push(event);
+      atomicWriteJson(target, existing);
+    });
   }
 
   async getEvents(documentId: string): Promise<DocumentEvent[]> {

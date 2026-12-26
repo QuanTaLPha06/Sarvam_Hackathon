@@ -46,7 +46,11 @@ async function getFastifyApp(): Promise<FastifyLike> {
       const { app } = await mod.buildApp();
       await app.ready();
       return app;
-    })();
+    })().catch((err) => {
+      // Never cache a rejected initialization promise across requests
+      appPromise = null;
+      throw err;
+    });
   }
   return appPromise;
 }

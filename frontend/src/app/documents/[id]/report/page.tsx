@@ -285,7 +285,7 @@ export default function PrintableReportPage() {
         <footer className="mt-10 border-t border-[var(--border-strong)] pt-4 text-[11px] leading-relaxed text-[var(--text-dim)]">
           <p>{report.disclaimer}</p>
           <p className="mt-1 font-mono text-[10px]">
-            Audited with Sarvam Vision (Document AI), Sarvam 105B, Saaras v4, Bulbul v4 Flash, and Sarvam-Translate v1.
+            Audited with Sarvam Vision (Document AI), Sarvam 105B, Sarvam Prism, Token Factory (gemma4), Sarvam Dictate, Saaras v4, Bulbul v4 Flash, and Sarvam-Translate v1.
           </p>
         </footer>
       </article>

@@ -14,6 +14,8 @@ const COLS = {
 } as const;
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
+const SAFE_STORED_FILE_RE = /^[a-zA-Z0-9_.-]{8,120}$/;
+const configuredFirestoreApps = new Set<string>();
 
 function parseServiceAccount(raw: string): ServiceAccount {
   const trimmed = raw.trim();
@@ -56,7 +58,14 @@ export class FirestoreStorageService implements DocumentRepository {
         "paperless-admin"
       );
     this.db = getFirestore(app);
-    this.db.settings({ ignoreUndefinedProperties: true });
+    if (!configuredFirestoreApps.has(app.name)) {
+      try {
+        this.db.settings({ ignoreUndefinedProperties: true });
+      } catch {
+        // Already configured by a previous warm instance
+      }
+      configuredFirestoreApps.add(app.name);
+    }
     // Touch storage lazily via getStorage(app).bucket(this.bucketName)
     this.storageApp = app;
   }
@@ -71,12 +80,20 @@ export class FirestoreStorageService implements DocumentRepository {
     if (!SAFE_ID_RE.test(id)) throw new Error("Invalid document identifier.");
   }
 
+  private assertSafeStoredFilename(name: string): void {
+    if (!SAFE_STORED_FILE_RE.test(name) || name.includes("..")) {
+      throw new Error("Invalid stored filename.");
+    }
+  }
+
   async saveUploadedFile(storedFilename: string, content: Buffer): Promise<void> {
+    this.assertSafeStoredFilename(storedFilename);
     const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
     await file.save(content, { resumable: false });
   }
 
   async readUploadedFile(storedFilename: string): Promise<Buffer> {
+    this.assertSafeStoredFilename(storedFilename);
     const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
     const [buf] = await file.download();
     return buf;

@@ -21,10 +21,12 @@ import { BrandHeader } from "@/components/BrandHeader";
 import { ClauseRadarViewer } from "@/components/ClauseRadarViewer";
 import { AgentTimeline } from "@/components/AgentTimeline";
 import { AssistantPanel } from "@/components/AssistantPanel";
+import { PromiseCheckPanel } from "@/components/PromiseCheckPanel";
 import { ReportView } from "@/components/ReportView";
 import { Button, SectionLabel, SeverityIndicator } from "@/components/ui/primitives";
 import {
   API_BASE,
+  buildSseAuthQuery,
   deleteDocument,
   downloadReport,
   fetchAnalysis,
@@ -32,7 +34,6 @@ import {
   fetchDocumentFileBlob,
   fetchLanguages,
   generateRedline,
-  getOrCreateSessionId,
   speakText,
   translateText,
   triggerAnalysis,
@@ -49,7 +50,7 @@ import type {
   SupportedLanguage,
 } from "@/lib/types";
 
-type RightTab = "findings" | "report" | "pipeline" | "facts" | "actions" | "ask";
+type RightTab = "findings" | "promises" | "report" | "pipeline" | "facts" | "actions" | "ask";
 
 const DEFAULT_AGENTS: AgentExecutionRecord[] = [
   "orchestrator",
@@ -104,11 +105,14 @@ export default function DocumentWorkspacePage() {
   const [redliningId, setRedliningId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [draftEdits, setDraftEdits] = useState<Record<number, string>>({});
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const autoStartedRef = useRef(false);
   const analysisSseStartedRef = useRef(false);
+  const analysisEsRef = useRef<EventSource | null>(null);
+  const findingAudioRef = useRef<HTMLAudioElement | null>(null);
 
   // Draggable split divider
   useEffect(() => {
@@ -131,58 +135,63 @@ export default function DocumentWorkspacePage() {
   const connectAnalysisStream = useCallback(() => {
     if (analysisSseStartedRef.current) return;
     analysisSseStartedRef.current = true;
-    const sessionId = getOrCreateSessionId();
-    const es = new EventSource(
-      `${API_BASE}/api/documents/${encodeURIComponent(docId)}/analysis/events?sessionId=${encodeURIComponent(sessionId)}`
-    );
-    es.onmessage = (msg) => {
-      try {
-        const evt = JSON.parse(msg.data) as AnalysisEvent;
-        setAnalysisEvents((prev) =>
-          prev.some((p) => p.id === evt.id) ? prev : [...prev, evt]
-        );
-        setAgentStatuses((prev) =>
-          prev.map((a) =>
-            a.agent === evt.agent
-              ? {
-                  ...a,
-                  status: evt.status,
-                  summary: evt.status === "completed" ? evt.message : a.summary,
-                  error: evt.status === "failed" ? evt.message : a.error,
-                }
-              : a
-          )
-        );
-        if (
-          evt.agent === "orchestrator" &&
-          (evt.status === "failed" ||
-            evt.message.startsWith("Final Document Intelligence Report ready"))
-        ) {
-          es.close();
-          analysisSseStartedRef.current = false;
-          void fetchAnalysis(docId).then((res) => {
-            if (res) {
-              setAnalysis(res.analysis);
-              setAgentStatuses(res.analysis.agentStatuses);
-              setAnalysisEvents(res.events);
-              if (res.analysis.status === "completed") {
-                setActiveTab("findings");
-                if (res.analysis.findings[0]) {
-                  setActiveFindingId(res.analysis.findings[0].id);
-                  setCurrentPage(res.analysis.findings[0].pageNumber);
+    void buildSseAuthQuery().then((authQuery) => {
+      if (!analysisSseStartedRef.current) return;
+      const es = new EventSource(
+        `${API_BASE}/api/documents/${encodeURIComponent(docId)}/analysis/events?${authQuery}`
+      );
+      analysisEsRef.current = es;
+      es.onmessage = (msg) => {
+        try {
+          const evt = JSON.parse(msg.data) as AnalysisEvent;
+          setAnalysisEvents((prev) =>
+            prev.some((p) => p.id === evt.id) ? prev : [...prev, evt]
+          );
+          setAgentStatuses((prev) =>
+            prev.map((a) =>
+              a.agent === evt.agent
+                ? {
+                    ...a,
+                    status: evt.status,
+                    summary: evt.status === "completed" ? evt.message : a.summary,
+                    error: evt.status === "failed" ? evt.message : a.error,
+                  }
+                : a
+            )
+          );
+          if (
+            evt.agent === "orchestrator" &&
+            (evt.status === "failed" ||
+              evt.message.startsWith("Final Document Intelligence Report ready"))
+          ) {
+            es.close();
+            analysisEsRef.current = null;
+            analysisSseStartedRef.current = false;
+            void fetchAnalysis(docId).then((res) => {
+              if (res) {
+                setAnalysis(res.analysis);
+                setAgentStatuses(res.analysis.agentStatuses);
+                setAnalysisEvents(res.events);
+                if (res.analysis.status === "completed") {
+                  setActiveTab("findings");
+                  if (res.analysis.findings[0]) {
+                    setActiveFindingId(res.analysis.findings[0].id);
+                    setCurrentPage(res.analysis.findings[0].pageNumber);
+                  }
                 }
               }
-            }
-          });
+            });
+          }
+        } catch {
+          // ignore
         }
-      } catch {
-        // ignore
-      }
-    };
-    es.onerror = () => {
-      es.close();
-      analysisSseStartedRef.current = false;
-    };
+      };
+      es.onerror = () => {
+        es.close();
+        analysisEsRef.current = null;
+        analysisSseStartedRef.current = false;
+      };
+    });
   }, [docId]);
 
   const startMultiAgentRun = useCallback(async () => {
@@ -256,9 +265,10 @@ export default function DocumentWorkspacePage() {
           d.status === "submitted" ||
           d.status === "processing"
         ) {
-          const sessionId = getOrCreateSessionId();
+          const authQuery = await buildSseAuthQuery();
+          if (!active) return;
           docEs = new EventSource(
-            `${API_BASE}/api/documents/${encodeURIComponent(docId)}/events?sessionId=${encodeURIComponent(sessionId)}`
+            `${API_BASE}/api/documents/${encodeURIComponent(docId)}/events?${authQuery}`
           );
           docEs.onmessage = (msg) => {
             try {
@@ -292,6 +302,13 @@ export default function DocumentWorkspacePage() {
     return () => {
       active = false;
       docEs?.close();
+      analysisEsRef.current?.close();
+      analysisEsRef.current = null;
+      analysisSseStartedRef.current = false;
+      if (findingAudioRef.current) {
+        findingAudioRef.current.pause();
+        findingAudioRef.current = null;
+      }
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [docId, connectAnalysisStream, startMultiAgentRun]);
@@ -338,8 +355,16 @@ export default function DocumentWorkspacePage() {
   }
 
   async function handleSpeakFinding(f: GroundedFinding) {
-    setSpeakingId(f.id);
     setError(null);
+    if (findingAudioRef.current) {
+      findingAudioRef.current.pause();
+      findingAudioRef.current = null;
+    }
+    if (speakingId === f.id) {
+      setSpeakingId(null);
+      return;
+    }
+    setSpeakingId(f.id);
     try {
       const tr = translations[f.id];
       const text = tr
@@ -350,8 +375,15 @@ export default function DocumentWorkspacePage() {
         languageCode: tr ? tr.lang : "en-IN",
       });
       const audio = new Audio(`data:${res.mimeType};base64,${res.audioBase64}`);
-      audio.onended = () => setSpeakingId(null);
-      audio.onerror = () => setSpeakingId(null);
+      findingAudioRef.current = audio;
+      audio.onended = () => {
+        if (findingAudioRef.current === audio) findingAudioRef.current = null;
+        setSpeakingId(null);
+      };
+      audio.onerror = () => {
+        if (findingAudioRef.current === audio) findingAudioRef.current = null;
+        setSpeakingId(null);
+      };
       await audio.play();
     } catch (err) {
       setSpeakingId(null);
@@ -367,8 +399,12 @@ export default function DocumentWorkspacePage() {
 
   async function handleDeleteDoc() {
     if (!confirm("Permanently delete this document and all generated analysis artifacts?")) return;
-    await deleteDocument(docId);
-    router.push("/dashboard");
+    try {
+      await deleteDocument(docId);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete document.");
+    }
   }
 
   const allFindings = analysis?.findings ?? [];
@@ -382,6 +418,7 @@ export default function DocumentWorkspacePage() {
 
   const tabs: Array<{ id: RightTab; label: string }> = [
     { id: "findings", label: `Findings${allFindings.length ? ` (${allFindings.length})` : ""}` },
+    { id: "promises", label: "Promises" },
     { id: "report", label: "Report" },
     { id: "pipeline", label: "Pipeline" },
     { id: "facts", label: "Facts" },
@@ -756,6 +793,42 @@ export default function DocumentWorkspacePage() {
                             {f.verifierNotes}
                           </p>
 
+                          {(f.prism || f.secondOpinion) && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10.5px] text-[var(--text-dim)]">
+                              {f.prism && (
+                                <span>
+                                  Prism:{" "}
+                                  <span
+                                    className={
+                                      f.prism.oneSidedProb >= 0.7
+                                        ? "text-[var(--danger-text)]"
+                                        : f.prism.oneSidedProb >= 0.45
+                                          ? "text-[var(--warning-text)]"
+                                          : "text-[var(--primary)]"
+                                    }
+                                  >
+                                    {Math.round(f.prism.oneSidedProb * 100)}% one-sided
+                                  </span>{" "}
+                                  · {f.prism.severityScore.toFixed(1)}/4 · {f.prism.recommendedAction}
+                                </span>
+                              )}
+                              {f.secondOpinion && (
+                                <span
+                                  title={f.secondOpinion.note}
+                                  className={
+                                    f.secondOpinion.verdict === "agree"
+                                      ? "text-[var(--primary)]"
+                                      : f.secondOpinion.verdict === "contest"
+                                        ? "text-[var(--warning-text)]"
+                                        : "text-[var(--text-muted)]"
+                                  }
+                                >
+                                  {f.secondOpinion.model}: {f.secondOpinion.verdict}
+                                </span>
+                              )}
+                            </div>
+                          )}
+
                           <div
                             className="mt-3 flex flex-wrap items-center gap-3 text-[11.5px]"
                             onClick={(e) => e.stopPropagation()}
@@ -818,6 +891,18 @@ export default function DocumentWorkspacePage() {
                   </p>
                 )}
               </div>
+            )}
+
+            {activeTab === "promises" && (
+              <PromiseCheckPanel
+                documentId={docId}
+                languageCode={targetLang}
+                onCiteHighlight={(page, boxes, label) => {
+                  setCurrentPage(page);
+                  setActiveFindingId(null);
+                  setExtraHighlight({ pageNumber: page, boxes, label });
+                }}
+              />
             )}
 
             {activeTab === "report" &&
@@ -925,9 +1010,10 @@ export default function DocumentWorkspacePage() {
                     <div className="space-y-4">
                       <SectionLabel>Editable message drafts</SectionLabel>
                       {analysis.actionPlan.communicationDrafts.map((draft, i) => {
+                        const currentBody = draftEdits[i] ?? draft.body;
                         const fullText = draft.subject
-                          ? `Subject: ${draft.subject}\n\n${draft.body}`
-                          : draft.body;
+                          ? `Subject: ${draft.subject}\n\n${currentBody}`
+                          : currentBody;
                         return (
                           <div
                             key={i}
@@ -961,7 +1047,10 @@ export default function DocumentWorkspacePage() {
                               </div>
                             )}
                             <textarea
-                              defaultValue={draft.body}
+                              value={currentBody}
+                              onChange={(e) =>
+                                setDraftEdits((prev) => ({ ...prev, [i]: e.target.value }))
+                              }
                               rows={draft.channel === "email" ? 7 : 4}
                               className="w-full rounded border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[12.5px] leading-relaxed text-[var(--text)] outline-none focus:border-[var(--primary)]"
                             />

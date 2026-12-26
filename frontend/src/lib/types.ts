@@ -90,6 +90,24 @@ export interface ExtractedFact {
   evidenceType: "explicit_fact" | "missing_info";
 }
 
+export interface PrismMetrics {
+  oneSidedProb: number;
+  severityScore: number;
+  severityMax: number;
+  severityConfidence: number;
+  recommendedAction: "accept" | "clarify" | "renegotiate";
+  actionConfidence: number;
+  model: string;
+}
+
+export interface SecondOpinion {
+  model: string;
+  verdict: "agree" | "partial" | "contest";
+  agrees: boolean;
+  adjustedSeverity: "high" | "medium" | "low";
+  note: string;
+}
+
 export interface GroundedFinding {
   id: string;
   title: string;
@@ -113,6 +131,8 @@ export interface GroundedFinding {
   matchScore: number;
   matchedBlockIds: string[];
   matchedBboxNorm: BoundingBox[];
+  prism?: PrismMetrics;
+  secondOpinion?: SecondOpinion;
 }
 
 export interface AgentExecutionRecord {
@@ -190,9 +210,52 @@ export interface AnalysisReport {
   } | null;
   promptInjectionDetected: boolean;
   promptInjectionNotes: string[];
+  cleanControlNotes?: string[];
+  documentIntegrityNotes?: string[];
+  prismSummary?: {
+    model: string;
+    scoredCount: number;
+    avgOneSidedProb: number;
+    renegotiateCount: number;
+  };
+  secondOpinionSummary?: {
+    model: string;
+    totalReviewed: number;
+    agreedCount: number;
+    contestedCount: number;
+    partialCount: number;
+    note?: string;
+  };
   agentStatuses: AgentExecutionRecord[];
   disclaimer: string;
   lastError: string | null;
+}
+
+export interface PromiseCheckItem {
+  promise: string;
+  status: "confirmed" | "contradicted" | "missing_in_contract";
+  pageNumber: number | null;
+  clauseId: string | null;
+  contractExcerpt: string;
+  explanation: string;
+  suggestedClause: string;
+  groundingVerified: boolean;
+  matchedBboxNorm: BoundingBox[];
+}
+
+export interface PromiseCheckResponse {
+  source: "dictate" | "text";
+  dictateModel?: string;
+  languageCode: string;
+  transcript: string;
+  summary: string;
+  counts: {
+    confirmed: number;
+    contradicted: number;
+    missing: number;
+  };
+  items: PromiseCheckItem[];
+  disclaimer: string;
 }
 
 export interface AskResponse {

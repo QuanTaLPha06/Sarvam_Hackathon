@@ -23,6 +23,8 @@ import { runExtractorAgent } from "./agents/extractor-agent.js";
 import { runRiskAuditorAgent } from "./agents/risk-agent.js";
 import { runVerifierAgent } from "./agents/verifier-agent.js";
 import { runActionPlannerAgent } from "./agents/action-agent.js";
+import { scoreFindingsWithPrism } from "./agents/prism-scorer.js";
+import { runSecondOpinionVerifier } from "./agents/second-opinion-agent.js";
 
 const INITIAL_AGENTS: AgentName[] = [
   "orchestrator",
@@ -44,7 +46,6 @@ function computeRiskSummary(
   ).length;
   const groundedCount = verified.filter((f) => f.groundingVerified).length;
 
-  // Transparent deterministic scoring (0-100)
   const rawScore = highCount * 16 + mediumCount * 8 + lowCount * 3 + contradictionCount * 8;
   const riskScore = Math.min(100, rawScore);
 
@@ -64,6 +65,16 @@ function computeRiskSummary(
     groundedCount,
     totalActiveFindings: verified.length,
   };
+}
+
+/**
+ * Slices a fenced document safely without removing its closing </untrusted_document_content> tag.
+ */
+export function truncateFencedDocumentSafely(fencedDocument: string, maxChars = 6000): string {
+  const closingTag = "\n</untrusted_document_content>";
+  if (fencedDocument.length <= maxChars) return fencedDocument;
+  const head = fencedDocument.slice(0, Math.max(0, maxChars - closingTag.length));
+  return `${head}${closingTag}`;
 }
 
 export class AgentOrchestrator {
@@ -173,7 +184,7 @@ Return ONLY valid JSON:
   "reasoning": "1 sentence explaining why this category was chosen"
 }
 
-${fencedDocument.slice(0, 6000)}`;
+${truncateFencedDocumentSafely(fencedDocument, 6000)}`;
 
     return callAgentJson({
       sarvam: this.sarvam,
@@ -230,6 +241,8 @@ ${fencedDocument.slice(0, 6000)}`;
       actionPlan: null,
       promptInjectionDetected: injectionScan.detected,
       promptInjectionNotes: injectionScan.notes,
+      cleanControlNotes: [],
+      documentIntegrityNotes: [],
       agentStatuses: this.createAgentRecords(),
       disclaimer: PAPERLESS_DISCLAIMER,
       lastError: null,
@@ -272,8 +285,9 @@ ${fencedDocument.slice(0, 6000)}`;
 
       const category: DetectedCategory = classification.category;
 
-      // Stage 2: Extractor & Risk Auditor run in PARALLEL
-      const [extracted, riskRaw] = await Promise.all([
+      // Stage 2: Extractor & Risk Auditor run in PARALLEL using allSettled so a single failure
+      // never leaves a sibling mutating report.status after failure handling.
+      const [extRes, riskRes] = await Promise.allSettled([
         this.runTrackedStep(
           report,
           "extractor",
@@ -301,6 +315,8 @@ ${fencedDocument.slice(0, 6000)}`;
               category,
               fencedDocument,
             });
+            report.cleanControlNotes = out.cleanControlNotes ?? [];
+            report.documentIntegrityNotes = out.documentIntegrityNotes ?? [];
             return {
               result: out,
               summary: `Identified ${out.findings.length} candidate finding(s) for skeptical verification.`,
@@ -310,11 +326,16 @@ ${fencedDocument.slice(0, 6000)}`;
         ),
       ]);
 
-      // Stage 3: Skeptic / Verifier grounds every finding deterministically + challenges with Sarvam 105B
+      if (extRes.status === "rejected") throw extRes.reason;
+      if (riskRes.status === "rejected") throw riskRes.reason;
+      const extracted = extRes.value;
+      const riskRaw = riskRes.value;
+
+      // Stage 3: Skeptic / Verifier grounds every finding deterministically + Sarvam Prism + Token Factory second opinion
       const verifiedResult = await this.runTrackedStep(
         report,
         "skeptic_verifier",
-        `Challenging ${riskRaw.findings.length} finding(s) and grounding excerpts to Sarvam Vision bounding boxes...`,
+        `Verifying ${riskRaw.findings.length} finding(s) against Vision bboxes, Sarvam Prism & Token Factory (gemma4)...`,
         async () => {
           const out = await runVerifierAgent({
             sarvam: this.sarvam,
@@ -322,13 +343,54 @@ ${fencedDocument.slice(0, 6000)}`;
             fencedDocument,
             candidateFindings: riskRaw.findings,
           });
-          report.findings = out.verified;
+
+          // Parallel independent calibration (Sarvam Prism System-1) & cross-model review (Token Factory gemma4)
+          const [prismRes, opinionRes] = await Promise.all([
+            scoreFindingsWithPrism({
+              sarvam: this.sarvam,
+              category,
+              findings: out.verified,
+            }),
+            runSecondOpinionVerifier({
+              sarvam: this.sarvam,
+              category,
+              findings: out.verified,
+            }),
+          ]);
+
+          // Merge Prism + Second Opinion cleanly onto each finding
+          const opinionById = new Map(
+            opinionRes.findings.map((f) => [f.id, f.secondOpinion])
+          );
+          const mergedFindings = prismRes.scoredFindings.map((f) => {
+            const secondOpinion = opinionById.get(f.id);
+            return secondOpinion ? { ...f, secondOpinion } : f;
+          });
+
+          report.findings = mergedFindings;
           report.rejectedFindings = out.rejected;
-          report.riskSummary = computeRiskSummary(out.verified, out.rejected);
+          report.prismSummary = prismRes.summary;
+          report.secondOpinionSummary = opinionRes.summary;
+          report.riskSummary = computeRiskSummary(mergedFindings, out.rejected);
+
+          const extraParts: string[] = [];
+          if (prismRes.summary.scoredCount > 0) {
+            extraParts.push(`Prism scored ${prismRes.summary.scoredCount}`);
+          }
+          if (opinionRes.summary.totalReviewed > 0) {
+            extraParts.push(
+              `${opinionRes.summary.model}: ${opinionRes.summary.agreedCount} agree / ${opinionRes.summary.contestedCount} contest`
+            );
+          }
+
           return {
-            result: out,
-            summary: `Verified ${out.verified.length} finding(s) (${report.riskSummary.groundedCount} bbox-grounded), rejected ${out.rejected.length}. ${report.riskSummary.contradictionCount} contradiction(s) confirmed.`,
-            metadata: { ...report.riskSummary },
+            result: { ...out, verified: mergedFindings },
+            summary: `Verified ${mergedFindings.length} finding(s) (${report.riskSummary.groundedCount} bbox-grounded), rejected ${out.rejected.length}. ${report.riskSummary.contradictionCount} contradiction(s).${extraParts.length ? ` ${extraParts.join(" · ")}.` : ""}`,
+            metadata: {
+              ...report.riskSummary,
+              prism: prismRes.summary,
+              secondOpinion: opinionRes.summary,
+            },
           };
         }
       );
