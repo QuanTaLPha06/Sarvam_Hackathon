@@ -255,6 +255,59 @@ export async function transcribeAudio(
   return data;
 }
 
+export interface RedlineResponse {
+  findingId: string;
+  originalExcerpt: string;
+  proposedClause: string;
+  rationale: string;
+  keyChanges: string[];
+  politeNoteForOtherParty: string;
+  disclaimer: string;
+}
+
+export interface VoiceBriefResponse {
+  script: string;
+  audioBase64: string;
+  mimeType: string;
+  languageCode: string;
+  mode: "standard" | "hinglish";
+  estimatedDurationSec: number;
+  model: string;
+}
+
+export async function generateRedline(
+  documentId: string,
+  findingId: string
+): Promise<RedlineResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/findings/${encodeURIComponent(findingId)}/redline`,
+    {
+      method: "POST",
+      headers: await authHeaders(),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to draft fair rewrite.");
+  return data as RedlineResponse;
+}
+
+export async function generateVoiceBrief(
+  documentId: string,
+  payload: { languageCode: string; mode: "standard" | "hinglish" }
+): Promise<VoiceBriefResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/voice-brief`,
+    {
+      method: "POST",
+      headers: await authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to generate voice brief.");
+  return data as VoiceBriefResponse;
+}
+
 export async function downloadReport(id: string, format: "md" | "json"): Promise<void> {
   const res = await fetch(
     `${API_BASE}/api/documents/${encodeURIComponent(id)}/report?format=${format}`,

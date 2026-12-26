@@ -8,9 +8,11 @@ import {
   Check,
   ClipboardCopy,
   Download,
+  FileDiff,
   Languages,
   Loader2,
   Play,
+  Printer,
   ShieldAlert,
   Trash2,
   Volume2,
@@ -29,10 +31,12 @@ import {
   fetchDocument,
   fetchDocumentFileBlob,
   fetchLanguages,
+  generateRedline,
   getOrCreateSessionId,
   speakText,
   translateText,
   triggerAnalysis,
+  type RedlineResponse,
 } from "@/lib/api";
 import type {
   AgentExecutionRecord,
@@ -96,6 +100,8 @@ export default function DocumentWorkspacePage() {
 
   const [translations, setTranslations] = useState<Record<string, { lang: string; text: string }>>({});
   const [translatingId, setTranslatingId] = useState<string | null>(null);
+  const [redlines, setRedlines] = useState<Record<string, RedlineResponse>>({});
+  const [redliningId, setRedliningId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
@@ -306,6 +312,19 @@ export default function DocumentWorkspacePage() {
     }
   }
 
+  async function handleRedlineFinding(f: GroundedFinding) {
+    setRedliningId(f.id);
+    setError(null);
+    try {
+      const res = await generateRedline(docId, f.id);
+      setRedlines((prev) => ({ ...prev, [f.id]: res }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate fair rewrite.");
+    } finally {
+      setRedliningId(null);
+    }
+  }
+
   async function handleSpeakFinding(f: GroundedFinding) {
     setSpeakingId(f.id);
     setError(null);
@@ -370,14 +389,22 @@ export default function DocumentWorkspacePage() {
               </Button>
             </Link>
             {analysis?.status === "completed" && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => void downloadReport(docId, "md")}
-              >
-                <Download className="h-3.5 w-3.5" strokeWidth={1.7} />
-                <span className="hidden sm:inline">Export report</span>
-              </Button>
+              <>
+                <Link href={`/documents/${docId}/report`}>
+                  <Button variant="ghost" size="sm">
+                    <Printer className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <span className="hidden md:inline">Printable brief</span>
+                  </Button>
+                </Link>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void downloadReport(docId, "md")}
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  <span className="hidden sm:inline">Export report</span>
+                </Button>
+              </>
             )}
             <Button
               variant="ghost"
@@ -639,6 +666,79 @@ export default function DocumentWorkspacePage() {
                             </div>
                           )}
 
+                          {redlines[f.id] && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-3 space-y-2.5 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] p-3"
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--primary)]">
+                                  Suggested fair rewrite
+                                </span>
+                                <button
+                                  onClick={() =>
+                                    void handleCopy(`rl-${f.id}`, redlines[f.id].proposedClause)
+                                  }
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--primary)] hover:underline"
+                                >
+                                  {copiedId === `rl-${f.id}` ? (
+                                    <>
+                                      <Check className="h-3 w-3" /> Copied
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ClipboardCopy className="h-3 w-3" /> Copy clause
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                              <div className="grid gap-2">
+                                <div className="rounded-r border-l-2 border-[var(--danger)] bg-[var(--danger-soft)]/55 px-2.5 py-2">
+                                  <div className="mb-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--danger-text)]">
+                                    Current
+                                  </div>
+                                  <p className="font-editorial text-[12.5px] leading-[1.5] text-[var(--text-muted)] line-through decoration-[var(--danger)]/45">
+                                    {redlines[f.id].originalExcerpt}
+                                  </p>
+                                </div>
+                                <div className="rounded-r border-l-2 border-[var(--primary)] bg-[var(--primary-soft)]/80 px-2.5 py-2">
+                                  <div className="mb-0.5 font-mono text-[9.5px] uppercase tracking-[0.08em] text-[var(--primary)]">
+                                    Proposed balanced wording
+                                  </div>
+                                  <p className="font-editorial text-[13px] leading-[1.55] text-[var(--text)]">
+                                    {redlines[f.id].proposedClause}
+                                  </p>
+                                </div>
+                              </div>
+                              <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                                {redlines[f.id].rationale}
+                              </p>
+                              {redlines[f.id].keyChanges.length > 0 && (
+                                <ul className="space-y-0.5 text-[11px] text-[var(--text-dim)]">
+                                  {redlines[f.id].keyChanges.map((ch, idx) => (
+                                    <li key={idx}>• {ch}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-[11px]">
+                                <span className="truncate text-[var(--text-dim)]">
+                                  “{redlines[f.id].politeNoteForOtherParty}”
+                                </span>
+                                <button
+                                  onClick={() =>
+                                    void handleCopy(
+                                      `rln-${f.id}`,
+                                      redlines[f.id].politeNoteForOtherParty
+                                    )
+                                  }
+                                  className="shrink-0 font-medium text-[var(--primary)] hover:underline"
+                                >
+                                  {copiedId === `rln-${f.id}` ? "Copied" : "Copy note"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
                           <p className="mt-2 text-[11.5px] text-[var(--text-dim)]">
                             <span className="text-[var(--primary)]">Verifier:</span>{" "}
                             {f.verifierNotes}
@@ -649,9 +749,21 @@ export default function DocumentWorkspacePage() {
                             onClick={(e) => e.stopPropagation()}
                           >
                             <button
+                              onClick={() => void handleRedlineFinding(f)}
+                              disabled={redliningId === f.id}
+                              className="inline-flex items-center gap-1 font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]"
+                            >
+                              {redliningId === f.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <FileDiff className="h-3 w-3" strokeWidth={1.7} />
+                              )}
+                              {redlines[f.id] ? "Regenerate rewrite" : "Draft fair rewrite"}
+                            </button>
+                            <button
                               onClick={() => void handleTranslateFinding(f)}
                               disabled={translatingId === f.id}
-                              className="inline-flex items-center gap-1 font-medium text-[var(--primary)] hover:text-[var(--primary-hover)]"
+                              className="inline-flex items-center gap-1 font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
                             >
                               {translatingId === f.id ? (
                                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -701,6 +813,7 @@ export default function DocumentWorkspacePage() {
                 <ReportView
                   documentId={docId}
                   report={analysis}
+                  languages={languages}
                   onJumpToPage={(page) => setCurrentPage(page)}
                 />
               ) : (

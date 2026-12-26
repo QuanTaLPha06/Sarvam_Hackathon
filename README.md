@@ -45,7 +45,9 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 | `GET` | `/api/documents/:id/analysis/events` | SSE stream of real agent lifecycle events |
 | `POST` | `/api/documents/:id/ask` | Grounded multilingual / Hinglish Q&A with page/bbox citation |
 | `POST` | `/api/documents/:id/translate` | Formal translation across 10 Indian languages |
-| `GET` | `/api/documents/:id/report?format=md\|json` | Downloadable Document Intelligence Report |
+| `POST` | `/api/documents/:id/findings/:findingId/redline` | Fair clause rewrite ("Before vs. After" diff) via Sarvam 105B |
+| `POST` | `/api/documents/:id/voice-brief` | 60-second multilingual spoken briefing (`105B` + `Translate` + `Bulbul v4 Flash`) |
+| `GET` | `/api/documents/:id/report?format=md\|json` | Downloadable Document Intelligence Report (+ printable `/documents/[id]/report`) |
 | `POST` | `/api/voice/transcribe` | Saaras v4 voice-to-text (REST up to 30s) |
 | `POST` | `/api/voice/speak` | Bulbul v4 Flash spoken explanation synthesis |
 

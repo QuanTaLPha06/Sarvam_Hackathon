@@ -1,17 +1,25 @@
 "use client";
 
-import { Download, FileJson } from "lucide-react";
-import { downloadReport } from "@/lib/api";
-import type { AnalysisReport } from "@/lib/types";
+import { useState } from "react";
+import Link from "next/link";
+import { Download, FileJson, Loader2, Printer, Volume2 } from "lucide-react";
+import {
+  downloadReport,
+  generateVoiceBrief,
+  type VoiceBriefResponse,
+} from "@/lib/api";
+import type { AnalysisReport, SupportedLanguage } from "@/lib/types";
 import { Button, SectionLabel, SeverityIndicator } from "./ui/primitives";
 
 export function ReportView({
   documentId,
   report,
+  languages,
   onJumpToPage,
 }: {
   documentId: string;
   report: AnalysisReport;
+  languages: SupportedLanguage[];
   onJumpToPage: (page: number) => void;
 }) {
   const { riskSummary, extracted, classification, findings, rejectedFindings } = report;
@@ -19,6 +27,29 @@ export function ReportView({
   const highPct = (riskSummary.highCount / total) * 100;
   const medPct = (riskSummary.mediumCount / total) * 100;
   const lowPct = (riskSummary.lowCount / total) * 100;
+
+  const [briefLang, setBriefLang] = useState("hi-IN");
+  const [briefHinglish, setBriefHinglish] = useState(true);
+  const [briefLoading, setBriefLoading] = useState(false);
+  const [briefError, setBriefError] = useState<string | null>(null);
+  const [brief, setBrief] = useState<VoiceBriefResponse | null>(null);
+  const [showTranscript, setShowTranscript] = useState(false);
+
+  async function handleGenerateBrief() {
+    setBriefError(null);
+    setBriefLoading(true);
+    try {
+      const res = await generateVoiceBrief(documentId, {
+        languageCode: briefLang,
+        mode: briefHinglish ? "hinglish" : "standard",
+      });
+      setBrief(res);
+    } catch (err) {
+      setBriefError(err instanceof Error ? err.message : "Could not generate voice brief.");
+    } finally {
+      setBriefLoading(false);
+    }
+  }
 
   return (
     <div className="space-y-7">
@@ -35,7 +66,13 @@ export function ReportView({
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Link href={`/documents/${documentId}/report`}>
+            <Button variant="primary" size="sm">
+              <Printer className="h-3.5 w-3.5" strokeWidth={1.7} />
+              Printable PDF
+            </Button>
+          </Link>
           <Button variant="secondary" size="sm" onClick={() => void downloadReport(documentId, "md")}>
             <Download className="h-3.5 w-3.5" strokeWidth={1.65} />
             Markdown
@@ -45,6 +82,99 @@ export function ReportView({
             JSON
           </Button>
         </div>
+      </div>
+
+      {/* 60-Second Multilingual Voice Brief */}
+      <div className="rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)]/65 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <Volume2 className="h-4 w-4 text-[var(--primary)]" strokeWidth={1.7} />
+            <div>
+              <div className="text-[12.5px] font-medium text-[var(--text)]">
+                60-second voice brief
+              </div>
+              <div className="text-[11px] text-[var(--text-dim)]">
+                Spoken summary via Sarvam-Translate & Bulbul v4 Flash
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              value={briefLang}
+              onChange={(e) => {
+                setBriefLang(e.target.value);
+                if (e.target.value !== "hi-IN") setBriefHinglish(false);
+              }}
+              aria-label="Voice brief language"
+              className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[11.5px] text-[var(--text)] outline-none focus:border-[var(--primary)]"
+            >
+              {(languages.length
+                ? languages
+                : [{ code: "en-IN", label: "English (India)", nativeLabel: "English" }]
+              ).map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setBriefHinglish((v) => !v)}
+              className={`h-8 rounded-md border px-2 text-[11.5px] transition ${
+                briefHinglish
+                  ? "border-[var(--primary)]/50 bg-[var(--primary-soft)] font-medium text-[var(--primary)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--text-muted)]"
+              }`}
+            >
+              Hinglish
+            </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleGenerateBrief()}
+              disabled={briefLoading}
+            >
+              {briefLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5" strokeWidth={1.7} />
+              )}
+              {brief ? "Regenerate" : "Generate audio"}
+            </Button>
+          </div>
+        </div>
+
+        {briefError && (
+          <p className="mt-2 text-[11.5px] text-[var(--danger-text)]">{briefError}</p>
+        )}
+
+        {brief && (
+          <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
+            <audio
+              controls
+              autoPlay
+              src={`data:${brief.mimeType};base64,${brief.audioBase64}`}
+              className="h-9 w-full"
+            />
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-dim)]">
+              <span className="font-mono">
+                ~{brief.estimatedDurationSec}s · {brief.languageCode} · {brief.model}
+              </span>
+              <button
+                onClick={() => setShowTranscript((v) => !v)}
+                className="font-medium text-[var(--primary)] hover:underline"
+              >
+                {showTranscript ? "Hide transcript" : "Read transcript"}
+              </button>
+            </div>
+            {showTranscript && (
+              <p className="rounded border border-[var(--border)] bg-[var(--surface)] p-2.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
+                {brief.script}
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Minimalist Key Metrics Ledger (flat hairline strip, NOT boxes) */}
