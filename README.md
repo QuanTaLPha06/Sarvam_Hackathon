@@ -1,5 +1,7 @@
 # PAPERLESS — Understand Before You Sign
 
+**Live App:** [https://sarvamhackathon-theta.vercel.app](https://sarvamhackathon-theta.vercel.app) *(unified Next.js 15 + Fastify serverless deployment on Vercel)*
+
 **AI Document Intelligence & Risk Auditor** built with **Sarvam AI** for the Sarvam Year-End Hackathon (*Open Initiative* track).
 
 Upload a rental agreement, insurance policy, loan contract, or government document. **PAPERLESS** parses it with exact page and bounding-box coordinates, runs a four-agent investigation pipeline (`Extractor` → `Risk Auditor` → `Skeptic / Verifier` → `Action Planner`), highlights every risk directly on the source passage (**Clause Radar**), explains it in **10 Indian languages + English + Hinglish**, answers questions grounded to the exact clause, speaks explanations aloud, and generates downloadable intelligence reports.
