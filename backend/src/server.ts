@@ -3,7 +3,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import multipart from "@fastify/multipart";
 import { getConfig, type AppConfig } from "./config/env.js";
-import { LocalStorageService } from "./services/storage-service.js";
+import { LocalStorageService, type DocumentRepository } from "./services/storage-service.js";
+import { createFirestoreRepositoryIfConfigured } from "./services/firestore-storage-service.js";
 import { SarvamService } from "./services/sarvam-service.js";
 import { DocumentService } from "./services/document-service.js";
 import { AgentOrchestrator } from "./services/agent-orchestrator.js";
@@ -17,7 +18,8 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
   app: FastifyInstance;
   documentService: DocumentService;
   orchestrator: AgentOrchestrator;
-  storage: LocalStorageService;
+  storage: DocumentRepository;
+  persistenceMode: "firestore" | "local";
 }> {
   const app = Fastify({
     logger: { level: "info" },
@@ -46,7 +48,13 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
     return payload;
   });
 
-  const storage = new LocalStorageService(config.PAPERLESS_DATA_DIR);
+  const firestoreRepo = createFirestoreRepositoryIfConfigured({
+    serviceAccountJson: config.FIREBASE_SERVICE_ACCOUNT_JSON,
+    projectId: config.FIREBASE_PROJECT_ID,
+    storageBucket: config.FIREBASE_STORAGE_BUCKET,
+  });
+  const persistenceMode: "firestore" | "local" = firestoreRepo ? "firestore" : "local";
+  const storage: DocumentRepository = firestoreRepo ?? new LocalStorageService(config.PAPERLESS_DATA_DIR);
   const sarvam = new SarvamService({
     apiKey: config.SARVAM_API_KEY,
     baseUrl: config.SARVAM_BASE_URL,
@@ -63,7 +71,7 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
 
   const orchestrator = new AgentOrchestrator(storage, sarvam);
 
-  await app.register(healthRoutes, { config });
+  await app.register(healthRoutes, { config, persistenceMode });
   await app.register(documentRoutes, { documentService });
   await app.register(analysisRoutes, { orchestrator, storage });
   await app.register(assistantRoutes, { sarvam, storage });
@@ -76,7 +84,7 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
     return reply.code(status).send({ error: message });
   });
 
-  return { app, documentService, orchestrator, storage };
+  return { app, documentService, orchestrator, storage, persistenceMode };
 }
 
 async function main() {

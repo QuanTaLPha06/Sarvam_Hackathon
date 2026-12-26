@@ -50,6 +50,8 @@ const EnvSchema = z.object({
   PAPERLESS_FILE_TTL_HOURS: z.coerce.number().positive().max(720).default(24),
   PAPERLESS_CORS_ORIGIN: z.string().default("http://localhost:3000,http://127.0.0.1:3000"),
   FIREBASE_PROJECT_ID: z.string().default("paperless-a2d86"),
+  FIREBASE_STORAGE_BUCKET: z.string().default("paperless-a2d86.firebasestorage.app"),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
 });
 
 export type AppConfig = z.infer<typeof EnvSchema> & {

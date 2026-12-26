@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All document intelligence reads/writes go strictly through the verified server API
+    // (firebase-admin bypasses client rules). Direct client writes are denied by default.
+    match /paperless_documents/{docId} {
+      allow read: if request.auth != null && resource.data.sessionId == ("usr_" + request.auth.uid);
+      allow write: if false;
+    }
+
+    match /paperless_parsed/{docId} {
+      allow read, write: if false;
+    }
+
+    match /paperless_analysis/{docId} {
+      allow read, write: if false;
+    }
+
+    match /paperless_events/{docId} {
+      allow read, write: if false;
+    }
+
+    match /paperless_analysis_events/{docId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

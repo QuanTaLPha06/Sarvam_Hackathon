@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { SAMPLE_DOCUMENTS } from "../config/samples.js";
 import { extractVerifiedSession, verifyFirebaseIdToken } from "../services/auth-service.js";
+import { createFirestoreRepositoryIfConfigured } from "../services/firestore-storage-service.js";
 import { validateUploadedFile } from "../utils/file-validation.js";
 
 const SAMPLES_DIR = path.resolve(process.cwd(), "../samples");
@@ -32,5 +33,16 @@ describe("Firebase ID token verifier hardening", () => {
     assert.equal(await extractVerifiedSession(undefined, "paperless-a2d86"), null);
     assert.equal(await extractVerifiedSession("Basic abc123", "paperless-a2d86"), null);
     assert.equal(await extractVerifiedSession("Bearer invalid.jwt.tok", "paperless-a2d86"), null);
+  });
+});
+
+describe("Firestore repository factory", () => {
+  it("returns null gracefully when FIREBASE_SERVICE_ACCOUNT_JSON is unset", () => {
+    const repo = createFirestoreRepositoryIfConfigured({
+      serviceAccountJson: "",
+      projectId: "paperless-a2d86",
+      storageBucket: "paperless-a2d86.firebasestorage.app",
+    });
+    assert.equal(repo, null);
   });
 });
