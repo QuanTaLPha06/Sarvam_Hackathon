@@ -190,7 +190,19 @@ export default function DocumentWorkspacePage() {
     setError(null);
     setActiveTab("pipeline");
     try {
-      await triggerAnalysis(docId);
+      const completedReport = await triggerAnalysis(docId);
+      if (completedReport) {
+        setAnalysis(completedReport);
+        setAgentStatuses(completedReport.agentStatuses);
+        if (completedReport.status === "completed") {
+          setActiveTab("findings");
+          if (completedReport.findings[0]) {
+            setActiveFindingId(completedReport.findings[0].id);
+            setCurrentPage(completedReport.findings[0].pageNumber);
+          }
+        }
+        return;
+      }
       connectAnalysisStream();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start analysis.");

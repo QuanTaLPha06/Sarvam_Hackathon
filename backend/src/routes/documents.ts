@@ -10,7 +10,20 @@ import type { DocumentService } from "../services/document-service.js";
 import { extractVerifiedSession } from "../services/auth-service.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SAMPLES_DIR = path.resolve(__dirname, "../../../samples");
+function resolveSamplesDir(): string {
+  const candidates = [
+    path.resolve(__dirname, "../../../samples"),
+    path.resolve(process.cwd(), "samples"),
+    path.resolve(process.cwd(), "../samples"),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "synthetic-rental-agreement.pdf"))) {
+      return dir;
+    }
+  }
+  return candidates[0];
+}
+const SAMPLES_DIR = resolveSamplesDir();
 const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "paperless-a2d86";
 
 const SESSION_ID_RE = /^[a-zA-Z0-9_-]{12,64}$/;
@@ -55,7 +68,8 @@ export async function documentRoutes(
     const parsedCat = DocumentCategorySchema.safeParse(rawCategory);
     const category = parsedCat.success ? parsedCat.data : "auto";
     const language = String(fields?.language?.value ?? "en-IN").trim() || "en-IN";
-    const wait = String(fields?.wait?.value ?? "false").toLowerCase() === "true";
+    const waitParam = String(fields?.wait?.value ?? "").toLowerCase();
+    const wait = waitParam ? waitParam === "true" : process.env.VERCEL === "1";
 
     try {
       const doc = await documentService.createAndSubmitDocument({
@@ -89,15 +103,16 @@ export async function documentRoutes(
         return reply.code(404).send({ error: `Sample PDF '${meta.filename}' is missing on server.` });
       }
       const buffer = fs.readFileSync(pdfPath);
+      const wait = process.env.VERCEL === "1";
       const doc = await documentService.createAndSubmitDocument({
         sessionId,
         buffer,
         filename: meta.filename,
         category: meta.category,
         language: "en-IN",
-        waitForCompletion: false,
+        waitForCompletion: wait,
       });
-      return reply.code(202).send({ sessionId, document: doc });
+      return reply.code(wait ? 200 : 202).send({ sessionId, document: doc });
     }
   );
 

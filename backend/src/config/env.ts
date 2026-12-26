@@ -37,7 +37,14 @@ const EnvSchema = z.object({
   SARVAM_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
   PAPERLESS_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   PAPERLESS_HOST: z.string().min(1).default("127.0.0.1"),
-  PAPERLESS_DATA_DIR: z.string().min(1).default(path.resolve(__dirname, "../../data")),
+  PAPERLESS_DATA_DIR: z
+    .string()
+    .min(1)
+    .default(
+      process.env.VERCEL === "1"
+        ? "/tmp/paperless-data"
+        : path.resolve(__dirname, "../../data")
+    ),
   PAPERLESS_MAX_FILE_MB: z.coerce.number().positive().max(100).default(25),
   PAPERLESS_MAX_PAGES: z.coerce.number().int().min(1).max(20).default(20),
   PAPERLESS_FILE_TTL_HOURS: z.coerce.number().positive().max(720).default(24),

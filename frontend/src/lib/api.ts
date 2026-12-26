@@ -6,9 +6,7 @@ import type {
   SupportedLanguage,
 } from "./types";
 
-export const API_BASE = (
-  process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:4000"
-).replace(/\/+$/, "");
+export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/+$/, "");
 
 const SESSION_KEY = "paperless_session_id";
 let activeOwnerUid: string | null = null;
@@ -156,16 +154,21 @@ export async function deleteDocument(id: string): Promise<void> {
   if (!res.ok) throw new Error("Failed to delete document.");
 }
 
-export async function triggerAnalysis(id: string): Promise<void> {
+export async function triggerAnalysis(id: string): Promise<AnalysisReport | null> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/analyze`, {
     method: "POST",
     headers: await authHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ wait: false }),
+    body: JSON.stringify({}),
   });
   if (!res.ok && res.status !== 202) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || "Failed to start analysis.");
   }
+  if (res.status === 200) {
+    const data = (await res.json().catch(() => ({}))) as { analysis?: AnalysisReport };
+    return data.analysis ?? null;
+  }
+  return null;
 }
 
 export async function fetchAnalysis(id: string): Promise<{

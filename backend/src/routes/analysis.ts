@@ -51,7 +51,10 @@ export async function analysisRoutes(
         return reply.code(409).send({ error: "Parsed document data is unavailable." });
       }
 
-      const wait = Boolean(req.body?.wait);
+      const wait =
+        typeof req.body?.wait === "boolean"
+          ? req.body.wait
+          : process.env.VERCEL === "1";
       if (wait) {
         const report = await orchestrator.runAnalysis({
           documentId: doc.id,

@@ -99,23 +99,28 @@ npm run build
 npm test
 ```
 
-### 3. Run Backend & Frontend Locally
-Terminal 1 — Fastify API (`http://127.0.0.1:4000`):
+### 3. Run Locally (Single Unified URL!)
+One command runs **both** the Next.js UI and every Fastify `/api/*` endpoint on `http://localhost:3000`:
 ```bash
-cd backend
-npm start
-# Health check: http://127.0.0.1:4000/api/health
+cd backend && npm install && npm run build
+cd ../frontend && npm install && npm run dev
+# Open http://localhost:3000  (health check: http://localhost:3000/api/health)
 ```
+*(Optional standalone backend: `cd backend && npm start` on `http://127.0.0.1:4000`.)*
 
-Terminal 2 — Next.js Clause Radar UI (`http://localhost:3000`):
-```bash
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:3000
-```
-
-Click **Try Synthetic Rental Agreement (Live Sarvam Audit)** to run the full live pipeline (Sarvam Vision parse → 4-agent SSE stream → Clause Radar `bboxNorm` overlays → 10-language Translate → Saaras v4 voice input + Bulbul v4 Flash playback → downloadable `.md`/`.json` report).
+### 4. Deploy to Vercel (One Single Public Link)
+1. Import `QuanTaLPha06/Sarvam_Hackathon` on [vercel.com/new](https://vercel.com/new) (leave **Root Directory** blank — root `vercel.json` builds both `backend` and `frontend` together!).
+2. Add these Environment Variables in **Vercel → Project Settings → Environment Variables**:
+   - `SARVAM_API_KEY` *(your Sarvam API key)*
+   - `FIREBASE_PROJECT_ID=paperless-a2d86`
+   - `NEXT_PUBLIC_FIREBASE_API_KEY`
+   - `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`
+   - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
+   - `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
+   - `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`
+   - `NEXT_PUBLIC_FIREBASE_APP_ID`
+   - *(Leave `NEXT_PUBLIC_API_BASE_URL` blank so frontend calls same-origin `/api/*`.)*
+3. Deploy — then add your `*.vercel.app` domain under **Firebase Console → Authentication → Settings → Authorized domains** so Google Sign-In works on your live link!
 
 ### 4. Run Live Verification Scripts (Optional — uses API credits)
 ```bash

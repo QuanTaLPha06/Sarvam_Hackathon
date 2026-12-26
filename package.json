@@ -1,0 +1,10 @@
+{
+  "name": "paperless-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix backend ci && npm --prefix backend run build && npm --prefix frontend ci && npm --prefix frontend run build",
+    "dev": "npm --prefix frontend run dev",
+    "test": "npm --prefix backend test"
+  }
+}
