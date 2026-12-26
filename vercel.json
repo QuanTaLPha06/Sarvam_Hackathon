@@ -3,10 +3,5 @@
   "framework": "nextjs",
   "installCommand": "npm --prefix backend ci && npm --prefix frontend ci",
   "buildCommand": "npm --prefix backend run build && npm --prefix frontend run build",
-  "outputDirectory": "frontend/.next",
-  "functions": {
-    "frontend/src/app/api/**/*.ts": {
-      "maxDuration": 60
-    }
-  }
+  "outputDirectory": "frontend/.next"
 }
