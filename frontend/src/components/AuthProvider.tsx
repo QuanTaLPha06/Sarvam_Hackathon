@@ -19,7 +19,7 @@ import {
   type User,
 } from "firebase/auth";
 import { getFirebaseAuth, googleProvider, isFirebaseConfigured } from "@/lib/firebase";
-import { setActiveSessionOwner } from "@/lib/api";
+import { setActiveSessionOwner, setAuthTokenProvider } from "@/lib/api";
 
 interface AuthContextValue {
   user: User | null;
@@ -75,9 +75,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setActiveSessionOwner(nextUser?.uid ?? null);
+      setAuthTokenProvider(nextUser ? () => nextUser.getIdToken() : null);
       setLoading(false);
     });
-    return () => unsub();
+    return () => {
+      unsub();
+      setAuthTokenProvider(null);
+    };
   }, []);
 
   const value = useMemo<AuthContextValue>(

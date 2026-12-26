@@ -1,0 +1,36 @@
+{
+  "documents": [
+    {
+      "id": "clean-rental",
+      "file": "synthetic-clean-rental.pdf",
+      "expected_category": "rental",
+      "is_low_risk_control": true,
+      "max_expected_high_findings": 0,
+      "notes": "Balanced Pune lease with itemized deductions, 15-day refund, mutual notice, landlord structural repairs, 24h written entry notice, proper registration & jurisdiction."
+    },
+    {
+      "id": "insurance",
+      "file": "synthetic-health-insurance.pdf",
+      "expected_category": "insurance",
+      "is_low_risk_control": false,
+      "planted_terms": ["2.1", "2.2", "3.2", "4.1", "4.2", "5.1", "5.2", "5.3"],
+      "notes": "Room-rent cap + proportionate deduction, 48-month PED waiting period, 25% senior co-pay + deductible, consumables exclusion, 12h emergency notice rejection, 24h vs day-care ambiguity, missing SLA/ombudsman."
+    },
+    {
+      "id": "loan",
+      "file": "synthetic-loan-agreement.pdf",
+      "expected_category": "loan",
+      "is_low_risk_control": false,
+      "planted_terms": ["2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "5.3"],
+      "notes": "Unilateral floating-rate reset, 4% upfront fee + bundled insurance deducted while interest runs on full principal, missing KFS/APR/cooling-off, 3.5%/mo compounded penal interest, 5% foreclosure on original principal, cross-default recall, employer contact clause, unilateral arbitrator."
+    },
+    {
+      "id": "government",
+      "file": "synthetic-govt-notification.pdf",
+      "expected_category": "government",
+      "is_low_risk_control": false,
+      "planted_terms": ["1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.3"],
+      "notes": "Strict disqualifiers, summary rejection without cure window, non-refundable fee even if quota closes, conflicting deadlines (online 31 May vs hard-copy 25 May!), 7-year 18% clawback, missing disbursement timeline & appeal officer."
+    }
+  ]
+}

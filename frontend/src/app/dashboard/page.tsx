@@ -16,9 +16,11 @@ import {
   deleteDocument,
   fetchHealth,
   fetchLanguages,
+  fetchSamples,
   listDocuments,
   loadSampleDocument,
   uploadDocument,
+  type SampleDocumentMeta,
 } from "@/lib/api";
 import type { DocumentRecord, SupportedLanguage } from "@/lib/types";
 
@@ -50,23 +52,25 @@ export default function DashboardPage() {
   const [languages, setLanguages] = useState<SupportedLanguage[]>([]);
   const [indianCount, setIndianCount] = useState(10);
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
+  const [samples, setSamples] = useState<SampleDocumentMeta[]>([]);
   const [loadingList, setLoadingList] = useState(true);
 
   const [category, setCategory] = useState("auto");
   const [language, setLanguage] = useState("en-IN");
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleLoadingId, setSampleLoadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (authLoading) return;
     (async () => {
       try {
-        const [h, l, d] = await Promise.all([
+        const [h, l, d, s] = await Promise.all([
           fetchHealth(),
           fetchLanguages(),
           listDocuments(),
+          fetchSamples(),
         ]);
         setOnline(h.status === "ok" && h.sarvamConfigured);
         setMaxMb(h.limits.maxFileMb);
@@ -74,6 +78,7 @@ export default function DashboardPage() {
         setLanguages(l.languages);
         setIndianCount(l.indianLanguageCount);
         setDocs(d);
+        setSamples(s);
       } catch {
         setOnline(false);
       } finally {
@@ -95,15 +100,15 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleLoadSample() {
+  async function handleLoadSample(sampleId: SampleDocumentMeta["id"] = "rental") {
     setError(null);
-    setSampleLoading(true);
+    setSampleLoadingId(sampleId);
     try {
-      const doc = await loadSampleDocument();
+      const doc = await loadSampleDocument(sampleId);
       router.push(`/documents/${doc.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load sample agreement.");
-      setSampleLoading(false);
+      setSampleLoadingId(null);
     }
   }
 
@@ -171,11 +176,11 @@ export default function DashboardPage() {
                 </p>
               </div>
               <button
-                onClick={() => void handleLoadSample()}
-                disabled={sampleLoading || uploading || online === false}
+                onClick={() => void handleLoadSample("rental")}
+                disabled={sampleLoadingId !== null || uploading || online === false}
                 className="inline-flex items-center gap-1.5 self-start text-[12.5px] font-medium text-[var(--primary)] transition hover:text-[var(--primary-hover)] disabled:opacity-45 sm:self-auto"
               >
-                {sampleLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {sampleLoadingId === "rental" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Use sample rental agreement
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
@@ -310,10 +315,10 @@ export default function DashboardPage() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => void handleLoadSample()}
-                    disabled={sampleLoading || online === false}
+                    onClick={() => void handleLoadSample("rental")}
+                    disabled={sampleLoadingId !== null || online === false}
                   >
-                    {sampleLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    {sampleLoadingId === "rental" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                     Load sample agreement
                   </Button>
                 }
@@ -400,6 +405,51 @@ export default function DashboardPage() {
               </div>
             )}
           </section>
+          {/* Synthetic Benchmark Library (hairline-ruled index) */}
+          {samples.length > 0 && (
+            <section className="mt-12">
+              <div className="mb-3 flex items-baseline justify-between">
+                <SectionLabel>Sample library (live Sarvam runs)</SectionLabel>
+                <span className="text-[11.5px] text-[var(--text-dim)]">
+                  Test all 4 categories & a low-risk control lease
+                </span>
+              </div>
+              <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-subtle)]">
+                {samples.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-col justify-between gap-2 px-4 py-3 transition-colors hover:bg-[var(--surface-2)]/60 sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13px] font-medium text-[var(--text)]">
+                          {s.label}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-dim)]">
+                          {s.tag}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                        {s.description}
+                      </p>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={sampleLoadingId !== null || online === false}
+                      onClick={() => void handleLoadSample(s.id)}
+                      className="shrink-0 self-start sm:self-auto"
+                    >
+                      {sampleLoadingId === s.id && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Analyze
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
       </div>
     </div>

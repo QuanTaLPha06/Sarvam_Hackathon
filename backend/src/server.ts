@@ -27,6 +27,7 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
   await app.register(cors, {
     origin: config.PAPERLESS_CORS_ORIGIN.split(",").map((s) => s.trim()),
     methods: ["GET", "POST", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-session-id"],
     exposedHeaders: ["x-session-id"],
   });
 

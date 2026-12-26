@@ -31,7 +31,9 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 |---|---|---|
 | `GET` | `/api/health` | Health check, active phase, upload limits |
 | `GET` | `/api/languages` | Shared registry of 10 Indian languages + `en-IN` |
+| `GET` | `/api/samples` | Catalog of 5 synthetic benchmark PDFs across all categories + control |
 | `POST` | `/api/documents` | Multipart upload → magic-byte/page validation → Sarvam Document AI Parse |
+| `POST` | `/api/documents/sample` | Load a real synthetic PDF (`rental`, `clean-rental`, `insurance`, `loan`, `government`) |
 | `GET` | `/api/documents` | List session-isolated documents |
 | `GET` | `/api/documents/:id` | Metadata, parsed pages/blocks (`bboxNorm`), events |
 | `GET` | `/api/documents/:id/file` | Stream original uploaded PDF/image for Clause Radar |
@@ -118,8 +120,8 @@ npm run benchmark:rental  # Runs full 4-agent benchmark vs ground-truth checklis
 
 ## Build Progress
 
-- [x] **Day 1 (Dec 25) — Full-Stack Vertical Slice Complete:** Backend (`Document AI` + `Sarvam 105B` 4-agent engine + `Sarvam-Translate v1` across 10 Indian languages + `Saaras v4` STT + `Bulbul v4 Flash` TTS + file streaming + `.md`/`.json` reports) **AND** Next.js 15 **Clause Radar** workstation (matte charcoal UI, drag-and-drop upload, 1-click live sample lease, local `pdfjs-dist` viewer with exact `bboxNorm` overlays, live SSE agent timeline, inline Translate/Listen, Hinglish voice Q&A, editable communication drafts, and Windows `pathToFileURL` startup fix).
-- [ ] **Day 2 (Dec 26):** Visual polish from browser review, clean no-risk document + insurance/loan/government test benchmarks.
-- [ ] **Day 3 (Dec 27):** Multi-category verification (clean no-risk doc + insurance, loan, and government samples), report view, history & polish.
+- [x] **Day 1 (Dec 25) — Full-Stack Vertical Slice Complete:** Backend (`Document AI` + `Sarvam 105B` 4-agent engine + `Sarvam-Translate v1` across 10 Indian languages + `Saaras v4` STT + `Bulbul v4 Flash` TTS + file streaming + `.md`/`.json` reports), quiet-luxury editorial Next.js 15 UI (`/` + `/dashboard` + resizable `/documents/[id]` Clause Radar & Risk Report), and Firebase Auth (`/login` Email + Google).
+- [x] **Day 2 (Dec 26) — Multi-Category Benchmark Suite & Auth Hardening:** Added 4 new synthetic Indian PDFs (`synthetic-clean-rental.pdf` low-risk control, `synthetic-health-insurance.pdf`, `synthetic-loan-agreement.pdf`, `synthetic-govt-notification.pdf`) + `suite-known-answers.json`, multi-sample catalog API (`GET /api/samples`), dashboard **Sample Library** picker, zero-dependency RS256 Firebase ID token verification (`auth-service.ts`), automatic `Authorization: Bearer` header wiring, and `npm run benchmark:suite` runner (`15/15` unit tests passing). *(Live 4-doc benchmark execution pending refreshed `SARVAM_API_KEY` in `.env`.)*
+- [ ] **Day 3 (Dec 27):** Run live 4-category benchmark suite (incl. clean-lease false-positive verification), deploy backend + frontend live link.
 - [ ] **Day 4 (Dec 28):** Public deployment (live link), mobile responsiveness, and security/reliability regression pass.
 - [ ] **Day 5 (Dec 29–30):** Demo video recording, final polish, and final submission.

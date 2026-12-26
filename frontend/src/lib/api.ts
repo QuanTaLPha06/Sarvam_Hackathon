@@ -12,9 +12,14 @@ export const API_BASE = (
 
 const SESSION_KEY = "paperless_session_id";
 let activeOwnerUid: string | null = null;
+let idTokenProvider: (() => Promise<string | null>) | null = null;
 
 export function setActiveSessionOwner(uid: string | null): void {
   activeOwnerUid = uid && /^[a-zA-Z0-9_-]{4,56}$/.test(uid) ? uid : null;
+}
+
+export function setAuthTokenProvider(fn: (() => Promise<string | null>) | null): void {
+  idTokenProvider = fn;
 }
 
 export function getOrCreateSessionId(): string {
@@ -31,11 +36,35 @@ export function getOrCreateSessionId(): string {
   return existing;
 }
 
-function authHeaders(extra?: HeadersInit): HeadersInit {
-  return {
+async function authHeaders(extra?: HeadersInit): Promise<HeadersInit> {
+  const headers: Record<string, string> = {
     "x-session-id": getOrCreateSessionId(),
-    ...extra,
   };
+  if (idTokenProvider) {
+    try {
+      const tok = await idTokenProvider();
+      if (tok) headers["Authorization"] = `Bearer ${tok}`;
+    } catch {
+      // Fall back cleanly to guest/session header if token refresh fails
+    }
+  }
+  return { ...headers, ...(extra as Record<string, string> | undefined) };
+}
+
+export interface SampleDocumentMeta {
+  id: "rental" | "clean-rental" | "insurance" | "loan" | "government";
+  label: string;
+  description: string;
+  filename: string;
+  category: string;
+  tag: string;
+}
+
+export async function fetchSamples(): Promise<SampleDocumentMeta[]> {
+  const res = await fetch(`${API_BASE}/api/samples`, { cache: "no-store" });
+  if (!res.ok) return [];
+  const data = (await res.json()) as { samples: SampleDocumentMeta[] };
+  return data.samples;
 }
 
 export async function fetchHealth(): Promise<{
@@ -60,7 +89,7 @@ export async function fetchLanguages(): Promise<{
 
 export async function listDocuments(): Promise<DocumentRecord[]> {
   const res = await fetch(`${API_BASE}/api/documents`, {
-    headers: authHeaders(),
+    headers: await authHeaders(),
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Failed to load documents.");
@@ -79,7 +108,7 @@ export async function uploadDocument(params: {
   form.append("language", params.language);
   const res = await fetch(`${API_BASE}/api/documents`, {
     method: "POST",
-    headers: authHeaders(),
+    headers: await authHeaders(),
     body: form,
   });
   const data = await res.json();
@@ -87,10 +116,13 @@ export async function uploadDocument(params: {
   return data.document as DocumentRecord;
 }
 
-export async function loadSampleDocument(): Promise<DocumentRecord> {
+export async function loadSampleDocument(
+  sampleId: SampleDocumentMeta["id"] = "rental"
+): Promise<DocumentRecord> {
   const res = await fetch(`${API_BASE}/api/documents/sample`, {
     method: "POST",
-    headers: authHeaders(),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ sampleId }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Failed to load sample document.");
@@ -99,7 +131,7 @@ export async function loadSampleDocument(): Promise<DocumentRecord> {
 
 export async function fetchDocument(id: string): Promise<DocumentRecord> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}`, {
-    headers: authHeaders(),
+    headers: await authHeaders(),
     cache: "no-store",
   });
   const data = await res.json();
@@ -109,7 +141,7 @@ export async function fetchDocument(id: string): Promise<DocumentRecord> {
 
 export async function fetchDocumentFileBlob(id: string): Promise<Blob> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/file`, {
-    headers: authHeaders(),
+    headers: await authHeaders(),
     cache: "no-store",
   });
   if (!res.ok) throw new Error("Could not load original document file.");
@@ -119,7 +151,7 @@ export async function fetchDocumentFileBlob(id: string): Promise<Blob> {
 export async function deleteDocument(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: authHeaders(),
+    headers: await authHeaders(),
   });
   if (!res.ok) throw new Error("Failed to delete document.");
 }
@@ -127,7 +159,7 @@ export async function deleteDocument(id: string): Promise<void> {
 export async function triggerAnalysis(id: string): Promise<void> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/analyze`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ wait: false }),
   });
   if (!res.ok && res.status !== 202) {
@@ -141,7 +173,7 @@ export async function fetchAnalysis(id: string): Promise<{
   events: AnalysisEvent[];
 } | null> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/analysis`, {
-    headers: authHeaders(),
+    headers: await authHeaders(),
     cache: "no-store",
   });
   if (res.status === 404) return null;
@@ -160,7 +192,7 @@ export async function askQuestion(
 ): Promise<AskResponse> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/ask`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify(payload),
   });
   const data = await res.json();
@@ -174,7 +206,7 @@ export async function translateText(
 ): Promise<{ translatedText: string; targetLanguageCode: string }> {
   const res = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(id)}/translate`, {
     method: "POST",
-    headers: authHeaders({ "Content-Type": "application/json" }),
+    headers: await authHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({
       text: payload.text,
       sourceLanguageCode: payload.sourceLanguageCode ?? "en-IN",
@@ -226,7 +258,7 @@ export async function transcribeAudio(
 export async function downloadReport(id: string, format: "md" | "json"): Promise<void> {
   const res = await fetch(
     `${API_BASE}/api/documents/${encodeURIComponent(id)}/report?format=${format}`,
-    { headers: authHeaders() }
+    { headers: await authHeaders() }
   );
   if (!res.ok) throw new Error("Failed to download report.");
   const blob = await res.blob();
