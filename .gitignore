@@ -10,3 +10,5 @@ backend/data/
 *.wav
 *.log
 *.tsbuildinfo
+__pycache__/
+*.pyc
