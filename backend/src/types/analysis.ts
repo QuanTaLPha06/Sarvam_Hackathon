@@ -10,13 +10,26 @@ export const DetectedCategorySchema = z.enum([
 ]);
 export type DetectedCategory = z.infer<typeof DetectedCategorySchema>;
 
-export const EvidenceTypeSchema = z.enum([
+export const EvidenceTypeSchema = z.preprocess((val) => {
+  if (typeof val !== "string") return "potential_risk";
+  const normalized = val.trim().toLowerCase();
+  if (
+    normalized === "explicit_fact" ||
+    normalized === "reasonable_interpretation" ||
+    normalized === "potential_risk" ||
+    normalized === "missing_info" ||
+    normalized === "unverified_claim"
+  ) {
+    return normalized;
+  }
+  return "potential_risk";
+}, z.enum([
   "explicit_fact",
   "reasonable_interpretation",
   "potential_risk",
   "missing_info",
   "unverified_claim",
-]);
+]));
 export type EvidenceType = z.infer<typeof EvidenceTypeSchema>;
 
 export const SeveritySchema = z.enum(["high", "medium", "low"]);

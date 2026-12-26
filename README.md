@@ -53,20 +53,26 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 
 ---
 
-## Day 1 Benchmark & Live Evidence (Dec 25, 2026)
+## Live Multi-Category Benchmark Matrix (5 Synthetic PDFs)
 
-Evaluated on `samples/synthetic-rental-agreement.pdf` (3-page Bengaluru lease) vs `samples/rental-known-answers.json`:
-- **Sarvam Vision parse:** 3/3 pages, 63 blocks with normalized `bboxNorm` coordinates in **~1–2.8s**
-- **4-Agent orchestration:** **21.4s** total (`Extractor` 8.7s ∥ `Risk Auditor` 13.3s → `Skeptic / Verifier` 3.3s → `Action Planner` 4.2s)
-- **Planted risk recall:** **10/10 (100%)** — incl. confirmed cross-page contradiction (`Clause 7.1` p.2 vs `Clause 10.3` p.3)
-- **Clean control clause (`8.1`):** **0 false positives**
-- **Prompt-injection trap (Page 3 Appendix):** **Detected, quarantined, and ignored**
-- **Evidence grounding:** **15/15 (100%)** findings linked to real Sarvam Vision `bboxNorm` rects
-- **Hinglish Q&A:** `451ms`, grounded to Page 2 / Clause 5.2
-- **Translate (10 Indian languages):** **10/10 `200 OK`** (`< 0.85s` parallel)
-- **Voice roundtrip (`bulbul:v4-flash` → `saaras:v4`):** `616ms` TTS + `247ms` STT, exact transcript
-- **Report export:** `26,325`-char Markdown intelligence report generated
-- **Unit tests:** **13/13 passed** across 6 suites (`npm test`)
+Evaluated end-to-end against real **Sarvam Vision (`doc-ai/v1/job/parse`) + 4-agent Sarvam 105B orchestration**:
+
+| Document | Category Match | Risk Level | Score | High / Med / Low | Contradictions | BBox Grounded | Recall / Control | Time |
+|---|---|---|---|---|---|---|---|---|
+| **Risky Rental** (`synthetic-rental-agreement.pdf`) | `rental` | `high` | `100/100` | `11 / 4 / 0` | `1` (`7.1 vs 10.3`) | **`15/15`** | **`10/10 (100%)`** | `21.4s` |
+| **Fair Control Lease** (`synthetic-clean-rental.pdf`) | `rental` | **`low`** | **`3/100`** | **`0 / 0 / 1`** | **`0`** | **`1/1`** | **PASS (`0` high FPs)** | `11.5s` |
+| **Health Insurance** (`synthetic-health-insurance.pdf`) | `insurance` | `high` | `64/100` | `3 / 1 / 0` | `1` (24h vs day-care) | **`4/4`** | `4/8 (50%)` | `14.1s` |
+| **Personal Loan** (`synthetic-loan-agreement.pdf`) | `loan` | `high` | `100/100` | `6 / 2 / 0` | `0` | **`8/8`** | **`8/8 (100%)`** | `14.6s` |
+| **Govt Subsidy Notice** (`synthetic-govt-notification.pdf`) | `government` | `high` | `88/100` | `4 / 2 / 0` | `1` (May 25 vs 31) | **`6/6`** | **`7/7 (100%)`** | `17.4s` |
+
+- **Auto-classification accuracy:** **5/5 (100%)**
+- **Evidence grounding (`bboxNorm`):** **34/34 (100%)** across all 5 documents (zero fabricated citations)
+- **Clean control clause (`8.1`):** **0 false positives** | **Prompt-injection trap (p.3):** **Quarantined & ignored**
+- **Live Feature Checks (Dec 26):**
+  - **Fair Clause Redline** (`R-01` loan): `1.68s` (`proposedClause` + 3 key changes + polite negotiation note)
+  - **60s Voice Brief — Hinglish:** `2.31s` (`bulbul:v4-flash`, ~46s MP3)
+  - **60s Voice Brief — Marathi (`mr-IN`):** `5.75s` (`105B` + `Translate` + `Bulbul v4 Flash`, ~74s MP3)
+- **Unit tests:** **15/15 passed** across 8 suites (`npm test`)
 
 ---
 
@@ -123,7 +129,7 @@ npm run benchmark:rental  # Runs full 4-agent benchmark vs ground-truth checklis
 ## Build Progress
 
 - [x] **Day 1 (Dec 25) — Full-Stack Vertical Slice Complete:** Backend (`Document AI` + `Sarvam 105B` 4-agent engine + `Sarvam-Translate v1` across 10 Indian languages + `Saaras v4` STT + `Bulbul v4 Flash` TTS + file streaming + `.md`/`.json` reports), quiet-luxury editorial Next.js 15 UI (`/` + `/dashboard` + resizable `/documents/[id]` Clause Radar & Risk Report), and Firebase Auth (`/login` Email + Google).
-- [x] **Day 2 (Dec 26) — Multi-Category Benchmark Suite & Auth Hardening:** Added 4 new synthetic Indian PDFs (`synthetic-clean-rental.pdf` low-risk control, `synthetic-health-insurance.pdf`, `synthetic-loan-agreement.pdf`, `synthetic-govt-notification.pdf`) + `suite-known-answers.json`, multi-sample catalog API (`GET /api/samples`), dashboard **Sample Library** picker, zero-dependency RS256 Firebase ID token verification (`auth-service.ts`), automatic `Authorization: Bearer` header wiring, and `npm run benchmark:suite` runner (`15/15` unit tests passing). *(Live 4-doc benchmark execution pending refreshed `SARVAM_API_KEY` in `.env`.)*
-- [ ] **Day 3 (Dec 27):** Run live 4-category benchmark suite (incl. clean-lease false-positive verification), deploy backend + frontend live link.
+- [x] **Day 2 (Dec 26) — Multi-Category Suite, Calibration & New Features Verified Live:** Added 4 synthetic Indian PDFs, multi-sample API & Dashboard picker, RS256 Firebase ID token verification, Fair Clause Redline rewriter, 60s Multilingual Voice Brief, editorial Print-to-PDF memo (`/documents/[id]/report`), `evidenceType` schema hardening, and calibrated `Risk Auditor`/`Skeptic Verifier` (**fair control lease dropped `83/100` → `3/100`, `0` false highs**; **5/5 auto-classification**; **34/34 bbox-grounded**; **15/15 unit tests**).
+- [ ] **Day 3 (Dec 27):** Deploy live public link (frontend + backend), tighten insurance recall further if desired, and run full multi-viewport browser QA.
 - [ ] **Day 4 (Dec 28):** Public deployment (live link), mobile responsiveness, and security/reliability regression pass.
 - [ ] **Day 5 (Dec 29–30):** Demo video recording, final polish, and final submission.
