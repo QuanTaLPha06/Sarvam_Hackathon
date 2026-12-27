@@ -82,26 +82,42 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 
 ---
 
-## Live Multi-Category Benchmark Matrix (5 Synthetic PDFs)
+## Live Multi-Category Benchmark Matrix (5 Synthetic PDFs — Verified Dec 27, 2026)
 
-Evaluated end-to-end against real **Sarvam Vision (`doc-ai/v1/job/parse`) + 4-agent Sarvam 105B orchestration**:
+Evaluated end-to-end against real **Sarvam Vision (`doc-ai/v1/job/parse`) + 4-agent Sarvam 105B + Sarvam Prism (`/v2/systemone`) + Token Factory (`gemma4`)**:
 
-| Document | Category Match | Risk Level | Score | High / Med / Low | Contradictions | BBox Grounded | Recall / Control | Time |
-|---|---|---|---|---|---|---|---|---|
-| **Risky Rental** (`synthetic-rental-agreement.pdf`) | `rental` | `high` | `100/100` | `11 / 4 / 0` | `1` (`7.1 vs 10.3`) | **`15/15`** | **`10/10 (100%)`** | `21.4s` |
-| **Fair Control Lease** (`synthetic-clean-rental.pdf`) | `rental` | **`low`** | **`3/100`** | **`0 / 0 / 1`** | **`0`** | **`1/1`** | **PASS (`0` high FPs)** | `11.5s` |
-| **Health Insurance** (`synthetic-health-insurance.pdf`) | `insurance` | `high` | `64/100` | `3 / 1 / 0` | `1` (24h vs day-care) | **`4/4`** | `4/8 (50%)` | `14.1s` |
-| **Personal Loan** (`synthetic-loan-agreement.pdf`) | `loan` | `high` | `100/100` | `6 / 2 / 0` | `0` | **`8/8`** | **`8/8 (100%)`** | `14.6s` |
-| **Govt Subsidy Notice** (`synthetic-govt-notification.pdf`) | `government` | `high` | `88/100` | `4 / 2 / 0` | `1` (May 25 vs 31) | **`6/6`** | **`7/7 (100%)`** | `17.4s` |
+| Document | Category | Level | Score | H / M / L | Contradictions | BBox Grounded | Recall / Control | Prism (avg 1-sided) | `gemma4` (A/P/C) | Time |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Risky Rental** (`synthetic-rental-agreement.pdf`) | `rental` ✓ | `high` | `100/100` | `10 / 2 / 0` | `1` | **`12/12`** | `7/10 (70%)` | `10 (97%)` | `11 / 1 / 0` | `26.0s` |
+| **Fair Control Lease** (`synthetic-clean-rental.pdf`) | `rental` ✓ | **`minimal`** | **`0/100`** | **`0 / 0 / 0`** | **`0`** | **`0/0`** | **PASS (`0` FPs)** | `0 (—)` | `0 / 0 / 0` | `10.1s` |
+| **Health Insurance** (`synthetic-health-insurance.pdf`) | `insurance` ✓ | `high` | `96/100` | `5 / 1 / 0` | `1` | **`6/6`** | **`6/8 (75%)`** *(↑ from 50%)* | `6 (85%)` | `4 / 1 / 1` | `16.0s` |
+| **Personal Loan** (`synthetic-loan-agreement.pdf`) | `loan` ✓ | `high` | `100/100` | `6 / 2 / 0` | `0` | **`8/8`** | **`8/8 (100%)`** | `8 (96%)` | `8 / 0 / 0` | `17.3s` |
+| **Govt Subsidy Notice** (`synthetic-govt-notification.pdf`) | `government` ✓ | `high` | `96/100` | `5 / 1 / 0` | `1` | **`6/6`** | **`7/7 (100%)`** | `6 (81%)` | `5 / 1 / 0` | `17.0s` |
+
+*Exact word-boundary regex (`(?<![\d.])clauseId(?![\d])`) used for planted-term recall. `A/P/C` = `agree / partial / contest` from independent Token Factory `gemma4` second opinion.*
 
 - **Auto-classification accuracy:** **5/5 (100%)**
-- **Evidence grounding (`bboxNorm`):** **34/34 (100%)** across all 5 documents (zero fabricated citations)
-- **Clean control clause (`8.1`):** **0 false positives** | **Prompt-injection trap (p.3):** **Quarantined & ignored**
-- **Live Feature Checks (Dec 26):**
+- **Evidence grounding (`bboxNorm`):** **32/32 (100%)** across all 5 documents (zero fabricated citations)
+- **Fair Control Lease calibration:** **`83/100` → `3/100` → `0/100` (`0` high/medium/low false positives)**
+- **Sarvam Prism calibration:** **30/30 findings scored** (81%–97% average one-sided probability, zero output tokens)
+- **Token Factory (`gemma4`) adversarial review:** **32 findings reviewed** (`28` agree · `3` partial · `1` contest)
+- **Live Feature Checks:**
+  - **Verbal Promise Checker** (`Bulbul` → **`Sarvam Dictate`** → `105B` → `bboxNorm`): **`3/3 contradicted`, `3/3 grounded` in `2.0s`**
   - **Fair Clause Redline** (`R-01` loan): `1.68s` (`proposedClause` + 3 key changes + polite negotiation note)
   - **60s Voice Brief — Hinglish:** `2.31s` (`bulbul:v4-flash`, ~46s MP3)
   - **60s Voice Brief — Marathi (`mr-IN`):** `5.75s` (`105B` + `Translate` + `Bulbul v4 Flash`, ~74s MP3)
-- **Unit tests:** **15/15 passed** across 8 suites (`npm test`)
+- **Unit & security regression tests:** **23/23 passed** across 9 suites (`npm test`)
+
+---
+
+## 30-Second Judge Quick-Test Guide
+
+1. Open **[https://sarvamhackathon-theta.vercel.app/dashboard](https://sarvamhackathon-theta.vercel.app/dashboard)** *(guest mode works immediately — no login required)*.
+2. Click **"Use sample rental agreement"** (or any of the 5 sample PDFs in the Sample Library).
+3. Click any **Finding** → **Clause Radar** jumps & highlights the exact Sarvam Vision bounding box; view the **Sarvam Prism** calibration score and **`gemma4`** second-opinion verdict right on the card.
+4. Click **"Draft fair rewrite"** for a side-by-side redline diff, or **"Translate" / "Listen"** across 10 Indian languages.
+5. Open the **Promises** tab → click **"Use sample"** → **"Compare promises"** (or record/upload audio via **Sarvam Dictate**) to catch broken broker promises against the written PDF.
+6. Open the **Report** tab → generate a **60-second multilingual voice brief** or open the **Printable PDF** memo.
 
 ---
 

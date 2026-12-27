@@ -22,6 +22,10 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 async function parsePdfLive(sarvam: SarvamService, filePath: string, filename: string) {
   const buf = fs.readFileSync(filePath);
   const submit = await sarvam.submitParseJob({
@@ -65,8 +69,20 @@ async function main() {
     fs.readFileSync(path.join(SAMPLES_DIR, "suite-known-answers.json"), "utf8")
   ) as { documents: SuiteItem[] };
 
+  // Include risky rental agreement alongside the 4 suite PDFs for a complete 5-document matrix
+  const allItems: SuiteItem[] = [
+    {
+      id: "rental",
+      file: "synthetic-rental-agreement.pdf",
+      expected_category: "rental",
+      is_low_risk_control: false,
+      planted_terms: ["4.1", "4.2", "5.2", "6.2", "7.1", "9.1", "10.3", "11.1", "11.2", "12.1"],
+    },
+    ...suite.documents,
+  ];
+
   const results = [];
-  for (const item of suite.documents) {
+  for (const item of allItems) {
     console.log(`\n=== [${item.id}] ${item.file} ===`);
     const t0 = Date.now();
     const parsed = await parsePdfLive(sarvam, path.join(SAMPLES_DIR, item.file), item.file);
@@ -83,6 +99,7 @@ async function main() {
     const groundedRatio = `${report.riskSummary.groundedCount}/${report.riskSummary.totalActiveFindings}`;
 
     let recallStr = "N/A (control)";
+    let missedTerms: string[] = [];
     let controlOk: boolean | null = null;
     if (item.is_low_risk_control) {
       controlOk = report.riskSummary.highCount <= (item.max_expected_high_findings ?? 0);
@@ -90,9 +107,12 @@ async function main() {
       const blobs = report.findings.map((f) =>
         `${f.clauseId ?? ""} ${f.title} ${f.explanation} ${f.sourceExcerpt} ${f.contradictsClause ?? ""}`.toLowerCase()
       );
-      const hits = item.planted_terms.filter((term) =>
-        blobs.some((b) => b.includes(term.toLowerCase()))
-      );
+      const hits: string[] = [];
+      for (const term of item.planted_terms) {
+        const re = new RegExp(`(?<![\\d.])${escapeRegExp(term.toLowerCase())}(?![\\d])`);
+        if (blobs.some((b) => re.test(b))) hits.push(term);
+        else missedTerms.push(term);
+      }
       recallStr = `${hits.length}/${item.planted_terms.length} (${Math.round((hits.length / item.planted_terms.length) * 100)}%)`;
     }
 
@@ -109,7 +129,14 @@ async function main() {
       contradictions: report.riskSummary.contradictionCount,
       groundedRatio,
       recall: recallStr,
+      missedTerms,
       lowRiskControlPassed: controlOk,
+      prismScored: report.prismSummary?.scoredCount ?? 0,
+      prismAvgOneSided: report.prismSummary?.avgOneSidedProb ?? 0,
+      prismRenegotiate: report.prismSummary?.renegotiateCount ?? 0,
+      gemma4Agreed: report.secondOpinionSummary?.agreedCount ?? 0,
+      gemma4Partial: report.secondOpinionSummary?.partialCount ?? 0,
+      gemma4Contested: report.secondOpinionSummary?.contestedCount ?? 0,
       elapsedSec,
     };
     console.log(JSON.stringify(row));
@@ -118,8 +145,20 @@ async function main() {
 
   const outPath = path.join(cfg.PAPERLESS_DATA_DIR, "benchmark-suite-summary.json");
   fs.writeFileSync(outPath, JSON.stringify({ runAt: new Date().toISOString(), results }, null, 2), "utf8");
-  console.log(`\n=== FULL SUITE COMPLETE (${outPath}) ===`);
-  console.table(results);
+  console.log(`\n=== FULL 5-DOC SUITE COMPLETE (${outPath}) ===`);
+  console.table(
+    results.map((r) => ({
+      id: r.id,
+      cat: `${r.detectedCategory}${r.categoryMatch ? "✓" : "✗"}`,
+      score: r.riskScore,
+      "H/M/L": `${r.highCount}/${r.mediumCount}/${r.lowCount}`,
+      bbox: r.groundedRatio,
+      recall: r.recall,
+      prism: `${r.prismScored} (${Math.round(r.prismAvgOneSided * 100)}%)`,
+      gemma4: `${r.gemma4Agreed}/${r.gemma4Partial}/${r.gemma4Contested}`,
+      sec: r.elapsedSec,
+    }))
+  );
 }
 
 void main();

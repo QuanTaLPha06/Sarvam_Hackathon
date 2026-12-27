@@ -17,10 +17,15 @@ const CATEGORY_CHECKLIST: Record<DetectedCategory, string> = {
 - Landlord right to enter without prior notice or tenant presence.
 - Unilateral amendment clauses.
 - Missing dispute resolution/venue, registration, stamp duty receipt, police verification, or ownership proof references.`,
-  insurance: `Focus heavily on:
-- Exclusions, waiting periods (initial, pre-existing, specific diseases), sub-limits (room rent, ICU, disease caps), co-payments, deductibles.
-- Proportionate deduction traps, network hospital restrictions, claim notification deadlines, renewal/cancellation clauses.
-- Missing clarity on restoration benefits, daycare procedures, or grievance redressal.`,
+  insurance: `Inspect EVERY numbered clause systematically for:
+- Room-rent or ICU sub-limits and **proportionate deduction** formulas that cut doctor/surgery/ICU payouts proportionally (treat as "high").
+- **Pre-existing disease (PED) waiting periods** (especially 36-48+ months), initial 30-day waiting periods, and specific-disease exclusions.
+- **Co-payments** (e.g., 20-30% mandatory senior/age co-pay) AND separate **per-claim deductibles** that stack out-of-pocket costs.
+- **Consumables / non-payable item exclusions** (PPE, gloves, syringes, surgical disposables, admission/admin charges).
+- Strict **emergency hospitalization notification deadlines** (e.g., 12h/24h notice) where missing notice forfeits or repudiates the entire claim.
+- **24-hour hospitalization rule vs. day-care procedure** conflicts/ambiguities that deny modern short-stay surgeries.
+- **Missing standard policyholder protections**: claim settlement SLA/turnaround time, interest for delayed payment, Insurance Ombudsman / grievance escalation details, restoration benefit, or free-look/grace period clarity.
+- Cite the exact clauseId (e.g. "2.1", "4.2", "5.3") for each distinct insurance trap separately — do NOT bundle unrelated clauses together.`,
   loan: `Focus heavily on:
 - Floating vs fixed interest rate reset discretion, hidden processing/documentation fees, penal interest & compounding.
 - Prepayment/foreclosure charges, cross-default, unilateral recall/acceleration clauses, repossession/enforcement terms.
