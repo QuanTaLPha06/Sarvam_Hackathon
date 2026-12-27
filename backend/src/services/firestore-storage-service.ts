@@ -45,15 +45,17 @@ export class FirestoreStorageService implements DocumentRepository {
   private readonly bucketName: string;
 
   constructor(params: { serviceAccountJson: string; projectId: string; storageBucket: string }) {
-    this.bucketName = params.storageBucket;
+    const cleanProjectId = params.projectId.trim();
+    const cleanBucket = params.storageBucket.trim();
+    this.bucketName = cleanBucket;
     const existing = getApps().find((a) => a.name === "paperless-admin");
     const app =
       existing ??
       initializeApp(
         {
           credential: cert(parseServiceAccount(params.serviceAccountJson)),
-          projectId: params.projectId,
-          storageBucket: params.storageBucket,
+          projectId: cleanProjectId,
+          storageBucket: cleanBucket,
         },
         "paperless-admin"
       );

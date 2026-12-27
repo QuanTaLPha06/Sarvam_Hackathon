@@ -5,7 +5,7 @@ const GOOGLE_CERTS_URL =
   "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
 
 export const SESSION_ID_RE = /^[a-zA-Z0-9_-]{12,64}$/;
-export const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "paperless-a2d86";
+export const FIREBASE_PROJECT_ID = (process.env.FIREBASE_PROJECT_ID || "paperless-a2d86").trim();
 
 let cachedCerts: Record<string, string> | null = null;
 let certsExpiresAt = 0;
