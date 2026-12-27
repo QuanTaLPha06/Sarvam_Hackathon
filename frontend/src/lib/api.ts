@@ -362,6 +362,53 @@ export async function generateVoiceBrief(
   return data as VoiceBriefResponse;
 }
 
+export interface DubbingStartResponse {
+  jobId: string;
+  targetLang: string;
+  targetLabel: string;
+  script: string;
+  status: string;
+  provider: string;
+}
+
+export interface DubbingStatusResponse {
+  jobId: string;
+  status: string;
+  progress: number;
+  stepLabel: string;
+  exportsReady: boolean;
+  audioUrl: string | null;
+  srtUrl: string | null;
+  errorMessage: string | null;
+}
+
+export async function startVoiceBriefDub(
+  documentId: string,
+  payload: { targetLang: string; script?: string }
+): Promise<DubbingStartResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/voice-brief/dub`,
+    {
+      method: "POST",
+      headers: await authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to start Content Studio dubbing job.");
+  return data as DubbingStartResponse;
+}
+
+export async function fetchDubbingStatus(jobId: string): Promise<DubbingStatusResponse> {
+  const res = await fetch(`${API_BASE}/api/dubbing/${encodeURIComponent(jobId)}/status`, {
+    headers: await authHeaders(),
+    cache: "no-store",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to check dubbing status.");
+  return data as DubbingStatusResponse;
+}
+
 export async function downloadReport(id: string, format: "md" | "json"): Promise<void> {
   const res = await fetch(
     `${API_BASE}/api/documents/${encodeURIComponent(id)}/report?format=${format}`,

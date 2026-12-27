@@ -587,4 +587,127 @@ export class SarvamService {
       requestId: typeof res.request_id === "string" ? res.request_id : undefined,
     };
   }
+
+  /**
+   * Sarvam Content Studio — Dubbing API (POST /dubbing/jobs).
+   * Asynchronous voice-cloned dubbing into Indian languages with optional SRT captions.
+   */
+  async createDubbingJob(params: {
+    jobName: string;
+    srcLang: string;
+    targetLangs: string[];
+    exportOptions?: Array<"video" | "audio" | "audio_vocals" | "srt" | "vtt">;
+    voiceCloning?: boolean;
+    numSpeakers?: number;
+    register?: "modern-colloquial" | "formal" | "classic-colloquial" | "auto";
+  }): Promise<{ jobId: string; uploadUrl: string }> {
+    const res = await this.requestJson<Record<string, unknown>>("/dubbing/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        job_name: params.jobName,
+        src_lang: params.srcLang,
+        target_langs: params.targetLangs,
+        export_options: params.exportOptions ?? ["audio", "srt"],
+        voice_cloning: params.voiceCloning ?? true,
+        num_speakers: params.numSpeakers ?? 1,
+        register: params.register ?? "modern-colloquial",
+        editor_flow: false,
+      }),
+    });
+    const data = asRecord(res.data) ?? res;
+    const jobId = String(data.job_id ?? data.id ?? "").trim();
+    const uploadUrl = String(data.upload_url ?? data.input_upload_url ?? "").trim();
+    if (!jobId || !uploadUrl) {
+      throw new SarvamApiError(
+        "Sarvam Dubbing API did not return job_id and upload_url.",
+        502,
+        "MISSING_DUBBING_JOB",
+        false
+      );
+    }
+    return { jobId, uploadUrl };
+  }
+
+  async uploadDubbingMedia(uploadUrl: string, buffer: Buffer): Promise<void> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.cfg.timeoutMs);
+    try {
+      const res = await fetch(uploadUrl, {
+        method: "PUT",
+        body: new Uint8Array(buffer),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        throw new SarvamApiError(
+          `Dubbing media upload failed (${res.status}): ${this.redact(text).slice(0, 300)}`,
+          res.status,
+          "DUBBING_UPLOAD_FAILED",
+          false
+        );
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async startDubbingJob(jobId: string): Promise<void> {
+    await this.requestJson<Record<string, unknown>>(
+      `/dubbing/jobs/${encodeURIComponent(jobId)}/start`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }
+    );
+  }
+
+  async getDubbingLiveStatus(jobId: string): Promise<{
+    jobId: string;
+    status: string;
+    progress: number;
+    stepLabel: string;
+    errorMessage: string | null;
+  }> {
+    const res = await this.requestJson<Record<string, unknown>>(
+      `/dubbing/jobs/${encodeURIComponent(jobId)}/live-status`,
+      { method: "GET" }
+    );
+    const data = asRecord(res.data) ?? res;
+    return {
+      jobId: String(data.job_id ?? jobId),
+      status: String(data.status ?? "unknown").toLowerCase(),
+      progress: typeof data.progress === "number" ? data.progress : 0,
+      stepLabel: String(data.current_step_label ?? data.current_step ?? "Processing"),
+      errorMessage: typeof data.error_message === "string" ? data.error_message : null,
+    };
+  }
+
+  async getDubbingExportStatus(jobId: string): Promise<
+    Array<{
+      id: string;
+      exportType: string;
+      targetLanguage: string;
+      status: string;
+      downloadUrl: string | null;
+    }>
+  > {
+    const res = await this.requestJson<Record<string, unknown>>(
+      `/dubbing/jobs/${encodeURIComponent(jobId)}/export-status`,
+      { method: "GET" }
+    );
+    const data = asRecord(res.data) ?? res;
+    const rawExports = Array.isArray(data.exports) ? data.exports : [];
+    return rawExports
+      .map((entry) => asRecord(entry))
+      .filter((e): e is Record<string, unknown> => e !== null)
+      .map((e) => ({
+        id: String(e.id ?? ""),
+        exportType: String(e.export_type ?? ""),
+        targetLanguage: String(e.target_language ?? ""),
+        status: String(e.status ?? "pending").toLowerCase(),
+        downloadUrl: typeof e.download_url === "string" ? e.download_url : null,
+      }));
+  }
 }

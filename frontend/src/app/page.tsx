@@ -92,6 +92,7 @@ const STACK_ROWS = [
   { role: "Promise checker", product: "Sarvam Dictate", detail: "Turns broker call notes and voice memos into clean text checked directly against written clauses." },
   { role: "Voice transcription", product: "Saaras v4", detail: "Transcribes short voice questions across English, Hinglish code-mix, and Indian languages." },
   { role: "Spoken explanations", product: "Bulbul v4 Flash", detail: "Reads flagged risks, Q&A replies, and 60-second voice briefs aloud in your language." },
+  { role: "Family dubbing", product: "Content Studio (Dubbing API)", detail: "Dubs the Voice Brief into Indian languages with voice cloning and downloadable .srt captions." },
   { role: "Translation", product: "Sarvam-Translate v1", detail: "Translates findings and summaries across 10 official Indian languages." },
 ];
 
@@ -334,7 +335,7 @@ export default function LandingPage() {
                 Architecture
               </p>
               <h2 className="font-editorial mt-2 text-[28px] font-normal leading-tight tracking-[-0.02em] text-[var(--text)]">
-                Eight Sarvam AI products working as one pipeline.
+                Nine Sarvam AI products working as one pipeline.
               </h2>
               <p className="mt-3 text-[13.5px] leading-relaxed text-[var(--text-muted)]">
                 Upload → Vision parse → Parallel extraction & risk audit →

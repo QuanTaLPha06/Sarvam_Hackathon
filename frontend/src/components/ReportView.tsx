@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, FileJson, Loader2, Printer, Volume2 } from "lucide-react";
+import { Download, FileJson, Loader2, Printer, Subtitles, Volume2 } from "lucide-react";
 import {
   downloadReport,
+  fetchDubbingStatus,
   generateVoiceBrief,
+  startVoiceBriefDub,
+  type DubbingStatusResponse,
   type VoiceBriefResponse,
 } from "@/lib/api";
 import type { AnalysisReport, SupportedLanguage } from "@/lib/types";
@@ -34,6 +37,67 @@ export function ReportView({
   const [briefError, setBriefError] = useState<string | null>(null);
   const [brief, setBrief] = useState<VoiceBriefResponse | null>(null);
   const [showTranscript, setShowTranscript] = useState(false);
+
+  const [dubLang, setDubLang] = useState("hi-IN");
+  const [dubStarting, setDubStarting] = useState(false);
+  const [dubJob, setDubJob] = useState<DubbingStatusResponse | null>(null);
+  const [dubError, setDubError] = useState<string | null>(null);
+  const dubTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dubTimerRef.current) clearInterval(dubTimerRef.current);
+    };
+  }, []);
+
+  async function handleStartDub() {
+    if (dubTimerRef.current) {
+      clearInterval(dubTimerRef.current);
+      dubTimerRef.current = null;
+    }
+    setDubError(null);
+    setDubJob(null);
+    setDubStarting(true);
+    try {
+      const started = await startVoiceBriefDub(documentId, {
+        targetLang: dubLang,
+      });
+      setDubJob({
+        jobId: started.jobId,
+        status: started.status,
+        progress: 0,
+        stepLabel: "Queued",
+        exportsReady: false,
+        audioUrl: null,
+        srtUrl: null,
+        errorMessage: null,
+      });
+      let polls = 0;
+      dubTimerRef.current = setInterval(async () => {
+        polls += 1;
+        try {
+          const st = await fetchDubbingStatus(started.jobId);
+          setDubJob(st);
+          if (st.exportsReady || st.status === "failed" || st.status === "error" || polls >= 40) {
+            if (dubTimerRef.current) {
+              clearInterval(dubTimerRef.current);
+              dubTimerRef.current = null;
+            }
+          }
+        } catch (err) {
+          if (dubTimerRef.current) {
+            clearInterval(dubTimerRef.current);
+            dubTimerRef.current = null;
+          }
+          setDubError(err instanceof Error ? err.message : "Dubbing status check failed.");
+        }
+      }, 4000);
+    } catch (err) {
+      setDubError(err instanceof Error ? err.message : "Could not start voice dubbing.");
+    } finally {
+      setDubStarting(false);
+    }
+  }
 
   async function handleGenerateBrief() {
     setBriefError(null);
@@ -175,6 +239,103 @@ export function ReportView({
             )}
           </div>
         )}
+
+        {/* Content Studio — Dub for Family (voice cloning + SRT captions) */}
+        <div className="mt-3 border-t border-[var(--border)] pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[12px] font-medium text-[var(--text)]">
+                Dub for family{" "}
+                <span className="font-mono text-[10px] font-normal text-[var(--text-dim)]">
+                  · Content Studio
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--text-dim)]">
+                Voice-cloned audio + .srt captions to share with parents
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <select
+                value={dubLang}
+                onChange={(e) => setDubLang(e.target.value)}
+                aria-label="Dub target language"
+                className="h-8 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-2 text-[11.5px] text-[var(--text)] outline-none focus:border-[var(--primary)]"
+              >
+                {languages
+                  .filter((l) => l.code !== "en-IN")
+                  .map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+              </select>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void handleStartDub()}
+                disabled={dubStarting || Boolean(dubJob && !dubJob.exportsReady && dubJob.status !== "failed")}
+              >
+                {dubStarting || (dubJob && !dubJob.exportsReady && dubJob.status !== "failed") ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Subtitles className="h-3.5 w-3.5" strokeWidth={1.7} />
+                )}
+                {dubJob && !dubJob.exportsReady && dubJob.status !== "failed"
+                  ? "Dubbing..."
+                  : "Dub audio"}
+              </Button>
+            </div>
+          </div>
+
+          {dubError && (
+            <p className="mt-2 text-[11.5px] text-[var(--danger-text)]">{dubError}</p>
+          )}
+
+          {dubJob && !dubJob.exportsReady && dubJob.status !== "failed" && (
+            <div className="mt-2.5 space-y-1">
+              <div className="flex items-center justify-between font-mono text-[10.5px] text-[var(--text-dim)]">
+                <span>{dubJob.stepLabel}</span>
+                <span>{dubJob.progress}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface)]">
+                <div
+                  style={{ width: `${Math.max(8, dubJob.progress)}%` }}
+                  className="h-full bg-[var(--primary)] transition-all"
+                />
+              </div>
+            </div>
+          )}
+
+          {dubJob?.exportsReady && dubJob.audioUrl && (
+            <div className="mt-2.5 space-y-2">
+              <audio controls src={dubJob.audioUrl} className="h-9 w-full" />
+              <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                <a
+                  href={dubJob.audioUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-[var(--primary)] hover:underline"
+                >
+                  Download dubbed WAV
+                </a>
+                {dubJob.srtUrl && (
+                  <a
+                    href={dubJob.srtUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-[var(--primary)] hover:underline"
+                  >
+                    Download .srt captions
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {dubJob?.status === "failed" && dubJob.errorMessage && (
+            <p className="mt-2 text-[11.5px] text-[var(--danger-text)]">{dubJob.errorMessage}</p>
+          )}
+        </div>
       </div>
 
       {/* Minimalist Key Metrics Ledger (flat hairline strip, NOT boxes) */}

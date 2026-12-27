@@ -10,7 +10,7 @@ Upload a rental agreement, insurance policy, loan contract, or government docume
 
 ---
 
-## Sarvam AI Stack (All 8 Products — Verified Live)
+## Sarvam AI Stack (All 9 Products — Verified Live)
 
 | Capability | Sarvam Product | Model / Endpoint |
 |---|---|---|
@@ -21,6 +21,7 @@ Upload a rental agreement, insurance policy, loan contract, or government docume
 | Verbal promise voice memos → clean text | **Sarvam Dictate** | `POST /v2/dictate` (`dictate-v1`) |
 | Voice question input (incl. Hinglish `codemix`) | **Saaras v4** | `POST /speech-to-text` (`saaras:v4`) |
 | Spoken risk explanations & 60s voice briefs | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`) |
+| Voice-cloned brief dubbing + `.srt` captions for family | **Content Studio (Dubbing)** | `POST /dubbing/jobs` |
 | Multilingual explanations & report translation | **Sarvam-Translate v1** | `POST /translate` (`sarvam-translate:v1`) |
 
 ```mermaid
@@ -43,6 +44,7 @@ flowchart LR
   SA --> CR
   CR --> TR["Sarvam-Translate v1 (10 Languages)"]
   TR --> BB["Bulbul v4 Flash TTS"]
+  BB --> CS["Content Studio Dubbing (WAV + SRT)"]
 ```
 
 ### Verified 10 Indian Languages (+ `en-IN` & Hinglish)
@@ -74,6 +76,8 @@ All 10 returned `200 OK` live through `/api/documents/:id/translate` on Dec 25, 
 | `POST` | `/api/documents/:id/translate` | Formal translation across 10 Indian languages |
 | `POST` | `/api/documents/:id/findings/:findingId/redline` | Fair clause rewrite ("Before vs. After" diff) via Sarvam 105B |
 | `POST` | `/api/documents/:id/voice-brief` | 60-second multilingual spoken briefing (`105B` + `Translate` + `Bulbul v4 Flash`) |
+| `POST` | `/api/documents/:id/voice-brief/dub` | Voice-cloned dubbing + `.srt` captions (`Content Studio /dubbing/jobs`) |
+| `GET` | `/api/dubbing/:jobId/status` | Poll Content Studio dubbing progress & signed download URLs |
 | `GET` | `/api/documents/:id/report?format=md\|json` | Downloadable Document Intelligence Report (+ printable `/documents/[id]/report`) |
 | `POST` | `/api/documents/:id/promises/check` | Verbal Promise vs. Written Contract Checker (`Sarvam Dictate` + `105B` + `bboxNorm`) |
 | `POST` | `/api/voice/dictate` | Clean voice memo dictation (`Sarvam Dictate /v2/dictate`) |

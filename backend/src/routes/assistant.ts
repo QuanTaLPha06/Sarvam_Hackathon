@@ -50,6 +50,14 @@ const VoiceBriefScriptSchema = z.object({
   script: z.string(),
 });
 
+const DUBBING_JOB_ID_RE = /^[a-zA-Z0-9-]{8,80}$/;
+
+const DubVoiceBriefBodySchema = z.object({
+  targetLang: z.string().min(2).max(12),
+  srcLang: z.string().min(2).max(12).default("en-IN"),
+  script: z.string().min(10).max(2000).optional(),
+});
+
 const PromiseCheckRawSchema = z.object({
   summary: z.string(),
   items: z
@@ -498,6 +506,125 @@ Top question: ${report.actionPlan?.clarificationQuestions[0] ?? ""}`,
       mode: body.data.mode,
       estimatedDurationSec: Math.max(15, Math.round(wordCount / 2.2)),
       model: "bulbul:v4-flash",
+    };
+  });
+
+  // Content Studio Dubbing API — "Dub for Family" (voice-cloned audio + SRT captions in target Indian language)
+  app.post<{ Params: { id: string } }>("/api/documents/:id/voice-brief/dub", async (req, reply) => {
+    const sessionId = await resolveRequestSession(req, reply);
+    if (!sessionId) return;
+
+    const doc = await storage.getRecord(req.params.id);
+    if (!doc || doc.sessionId !== sessionId) {
+      return reply.code(404).send({ error: "Document not found." });
+    }
+    const report = await storage.getAnalysisReport(doc.id);
+    if (!report || report.status !== "completed") {
+      return reply.code(409).send({ error: "Complete analysis before dubbing a voice brief." });
+    }
+
+    const parsedBody = DubVoiceBriefBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      return reply.code(400).send({ error: "Provide a valid targetLang (e.g. hi-IN, mr-IN, ta-IN)." });
+    }
+
+    const target = getLanguageOrDefault(parsedBody.data.targetLang);
+    if (target.code === "en-IN") {
+      return reply.code(400).send({ error: "Choose an Indian target language to dub into." });
+    }
+
+    let sourceScript = parsedBody.data.script?.trim() ?? "";
+    if (!sourceScript) {
+      const topFindings = report.findings.slice(0, 3).map((f) => ({
+        severity: f.severity,
+        page: f.pageNumber,
+        clause: f.clauseId,
+        title: f.title,
+        impact: f.potentialConsequence,
+      }));
+      const scriptRes = await callAgentJson({
+        sarvam,
+        agentLabel: "Voice Brief Writer (Dub Source)",
+        systemPrompt: `Write a crisp 25-40 second plain Indian English spoken summary (60-85 words) with NO markdown, bullets, or emojis.`,
+        userPrompt: `Document: ${report.classification?.title ?? doc.originalFilename}\nRisk score: ${report.riskSummary.riskScore}/100 (${report.riskSummary.overallRiskLevel})\nTop findings: ${JSON.stringify(topFindings)}\nReturn JSON only: { "script": "..." }`,
+        schema: VoiceBriefScriptSchema,
+        maxTokens: 700,
+        reasoningEffort: "none",
+      });
+      sourceScript = scriptRes.script.trim();
+    }
+
+    const tts = await sarvam.textToSpeech({
+      text: truncateAtWordBoundary(sourceScript, 2000),
+      languageCode: "en-IN",
+      model: "bulbul:v4-flash",
+      speaker: "simran_en_customer",
+      outputAudioCodec: "wav",
+    });
+    const audioB64 = tts.audios[0];
+    if (!audioB64) {
+      return reply.code(502).send({ error: "Failed to synthesize source briefing audio." });
+    }
+    const wavBuf = Buffer.from(audioB64, "base64");
+
+    const { jobId, uploadUrl } = await sarvam.createDubbingJob({
+      jobName: `paperless-${doc.id}-${target.code}`,
+      srcLang: parsedBody.data.srcLang,
+      targetLangs: [target.code],
+      exportOptions: ["audio", "srt"],
+      voiceCloning: true,
+      numSpeakers: 1,
+      register: "modern-colloquial",
+    });
+    await sarvam.uploadDubbingMedia(uploadUrl, wavBuf);
+    await sarvam.startDubbingJob(jobId);
+
+    return reply.code(202).send({
+      jobId,
+      targetLang: target.code,
+      targetLabel: target.label,
+      script: sourceScript,
+      status: "queued",
+      provider: "sarvam-content-studio",
+    });
+  });
+
+  app.get<{ Params: { jobId: string } }>("/api/dubbing/:jobId/status", async (req, reply) => {
+    const sessionId = await resolveRequestSession(req, reply);
+    if (!sessionId) return;
+
+    const jobId = req.params.jobId.trim();
+    if (!DUBBING_JOB_ID_RE.test(jobId)) {
+      return reply.code(400).send({ error: "Invalid dubbing jobId." });
+    }
+
+    const live = await sarvam.getDubbingLiveStatus(jobId);
+    let audioUrl: string | null = null;
+    let srtUrl: string | null = null;
+    let exportsReady = false;
+
+    if (live.status === "completed") {
+      const exportsList = await sarvam.getDubbingExportStatus(jobId);
+      const audioExp = exportsList.find(
+        (e) => e.exportType === "audio" && e.status === "completed" && e.downloadUrl
+      );
+      const srtExp = exportsList.find(
+        (e) => e.exportType === "srt" && e.status === "completed" && e.downloadUrl
+      );
+      audioUrl = audioExp?.downloadUrl ?? null;
+      srtUrl = srtExp?.downloadUrl ?? null;
+      exportsReady = Boolean(audioUrl);
+    }
+
+    return {
+      jobId: live.jobId,
+      status: live.status,
+      progress: live.progress,
+      stepLabel: live.stepLabel,
+      exportsReady,
+      audioUrl,
+      srtUrl,
+      errorMessage: live.errorMessage,
     };
   });
 }
