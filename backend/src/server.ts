@@ -48,12 +48,24 @@ export async function buildApp(config: AppConfig = getConfig()): Promise<{
     return payload;
   });
 
-  const firestoreRepo = createFirestoreRepositoryIfConfigured({
+  let firestoreRepo = createFirestoreRepositoryIfConfigured({
     serviceAccountJson: config.FIREBASE_SERVICE_ACCOUNT_JSON,
     projectId: config.FIREBASE_PROJECT_ID,
     storageBucket: config.FIREBASE_STORAGE_BUCKET,
   });
-  const persistenceMode: "firestore" | "local" = firestoreRepo ? "firestore" : "local";
+  let persistenceMode: "firestore" | "local" = "local";
+  if (firestoreRepo) {
+    try {
+      await firestoreRepo.listRecordsBySession("sess_health_probe_check");
+      persistenceMode = "firestore";
+    } catch (err) {
+      app.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        "Firestore configured but unavailable (enable Cloud Firestore API & database); falling back cleanly to local storage."
+      );
+      firestoreRepo = null;
+    }
+  }
   const storage: DocumentRepository = firestoreRepo ?? new LocalStorageService(config.PAPERLESS_DATA_DIR);
   const sarvam = new SarvamService({
     apiKey: config.SARVAM_API_KEY,

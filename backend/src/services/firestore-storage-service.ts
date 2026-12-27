@@ -11,7 +11,10 @@ const COLS = {
   analysis: "paperless_analysis",
   events: "paperless_events",
   analysisEvents: "paperless_analysis_events",
+  files: "paperless_files",
 } as const;
+
+const FIRESTORE_CHUNK_BYTES = 550 * 1024; // ~734 KB base64, safely under Firestore 1 MiB doc limit
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
 const SAFE_STORED_FILE_RE = /^[a-zA-Z0-9_.-]{8,120}$/;
@@ -90,15 +93,63 @@ export class FirestoreStorageService implements DocumentRepository {
 
   async saveUploadedFile(storedFilename: string, content: Buffer): Promise<void> {
     this.assertSafeStoredFilename(storedFilename);
-    const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
-    await file.save(content, { resumable: false });
+    try {
+      const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
+      await file.save(content, { resumable: false });
+      return;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Fallback to chunked Firestore documents when Cloud Storage bucket is not provisioned (free Spark tier)
+      if (!/bucket does not exist|not found|404/i.test(msg)) {
+        throw err;
+      }
+    }
+    const totalChunks = Math.max(1, Math.ceil(content.length / FIRESTORE_CHUNK_BYTES));
+    const metaRef = this.db.collection(COLS.files).doc(storedFilename);
+    await metaRef.set({
+      storedFilename,
+      sizeBytes: content.length,
+      chunkCount: totalChunks,
+      updatedAt: new Date().toISOString(),
+    });
+    for (let i = 0; i < totalChunks; i++) {
+      const slice = content.subarray(i * FIRESTORE_CHUNK_BYTES, (i + 1) * FIRESTORE_CHUNK_BYTES);
+      await metaRef.collection("chunks").doc(String(i)).set({
+        index: i,
+        data: slice.toString("base64"),
+      });
+    }
   }
 
   async readUploadedFile(storedFilename: string): Promise<Buffer> {
     this.assertSafeStoredFilename(storedFilename);
-    const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
-    const [buf] = await file.download();
-    return buf;
+    try {
+      const file = this.bucket().file(`paperless/uploads/${storedFilename}`);
+      const [buf] = await file.download();
+      return buf;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/bucket does not exist|not found|404/i.test(msg)) {
+        throw err;
+      }
+    }
+    const metaRef = this.db.collection(COLS.files).doc(storedFilename);
+    const metaSnap = await metaRef.get();
+    if (!metaSnap.exists) {
+      throw new Error(`Uploaded file '${storedFilename}' not found in Firestore chunks.`);
+    }
+    const meta = metaSnap.data() as { chunkCount?: number };
+    const chunkCount = meta.chunkCount ?? 0;
+    const parts: Buffer[] = [];
+    for (let i = 0; i < chunkCount; i++) {
+      const snap = await metaRef.collection("chunks").doc(String(i)).get();
+      if (!snap.exists) {
+        throw new Error(`Missing chunk ${i} for '${storedFilename}'.`);
+      }
+      const data = snap.data() as { data: string };
+      parts.push(Buffer.from(data.data, "base64"));
+    }
+    return Buffer.concat(parts);
   }
 
   async saveRecord(record: DocumentRecord): Promise<void> {
@@ -190,8 +241,15 @@ export class FirestoreStorageService implements DocumentRepository {
   async deleteDocument(documentId: string): Promise<boolean> {
     const rec = await this.getRecord(documentId);
     if (!rec) return false;
+    const deleteChunkedFile = async () => {
+      const metaRef = this.db.collection(COLS.files).doc(rec.storedFilename);
+      const chunksSnap = await metaRef.collection("chunks").get();
+      await Promise.allSettled(chunksSnap.docs.map((d) => d.ref.delete()));
+      await metaRef.delete();
+    };
     await Promise.allSettled([
       this.bucket().file(`paperless/uploads/${rec.storedFilename}`).delete({ ignoreNotFound: true }),
+      deleteChunkedFile(),
       this.db.collection(COLS.docs).doc(documentId).delete(),
       this.db.collection(COLS.parsed).doc(documentId).delete(),
       this.db.collection(COLS.analysis).doc(documentId).delete(),
