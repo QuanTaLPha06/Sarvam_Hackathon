@@ -364,6 +364,7 @@ export async function generateVoiceBrief(
 
 export interface DubbingStartResponse {
   jobId: string;
+  dubSig?: string;
   targetLang: string;
   targetLabel: string;
   script: string;
@@ -379,6 +380,7 @@ export interface DubbingStatusResponse {
   exportsReady: boolean;
   audioUrl: string | null;
   srtUrl: string | null;
+  srtPreview?: string | null;
   errorMessage: string | null;
 }
 
@@ -399,8 +401,12 @@ export async function startVoiceBriefDub(
   return data as DubbingStartResponse;
 }
 
-export async function fetchDubbingStatus(jobId: string): Promise<DubbingStatusResponse> {
-  const res = await fetch(`${API_BASE}/api/dubbing/${encodeURIComponent(jobId)}/status`, {
+export async function fetchDubbingStatus(
+  jobId: string,
+  sig?: string
+): Promise<DubbingStatusResponse> {
+  const qs = sig ? `?sig=${encodeURIComponent(sig)}` : "";
+  const res = await fetch(`${API_BASE}/api/dubbing/${encodeURIComponent(jobId)}/status${qs}`, {
     headers: await authHeaders(),
     cache: "no-store",
   });

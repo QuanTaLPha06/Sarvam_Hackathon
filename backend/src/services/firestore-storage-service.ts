@@ -14,7 +14,24 @@ const COLS = {
   files: "paperless_files",
 } as const;
 
-const FIRESTORE_CHUNK_BYTES = 550 * 1024; // ~734 KB base64, safely under Firestore 1 MiB doc limit
+export const FIRESTORE_CHUNK_BYTES = 550 * 1024; // ~734 KB base64, safely under Firestore 1 MiB doc limit
+
+export function isChunkFallbackError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /bucket does not exist|not found|404/i.test(msg);
+}
+
+export function splitBufferIntoBase64Chunks(
+  content: Buffer,
+  chunkSize = FIRESTORE_CHUNK_BYTES
+): string[] {
+  const totalChunks = Math.max(1, Math.ceil(content.length / chunkSize));
+  const out: string[] = [];
+  for (let i = 0; i < totalChunks; i++) {
+    out.push(content.subarray(i * chunkSize, (i + 1) * chunkSize).toString("base64"));
+  }
+  return out;
+}
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
 const SAFE_STORED_FILE_RE = /^[a-zA-Z0-9_.-]{8,120}$/;
@@ -98,26 +115,28 @@ export class FirestoreStorageService implements DocumentRepository {
       await file.save(content, { resumable: false });
       return;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      // Fallback to chunked Firestore documents when Cloud Storage bucket is not provisioned (free Spark tier)
-      if (!/bucket does not exist|not found|404/i.test(msg)) {
+      if (!isChunkFallbackError(err)) {
         throw err;
       }
     }
-    const totalChunks = Math.max(1, Math.ceil(content.length / FIRESTORE_CHUNK_BYTES));
+    const chunks = splitBufferIntoBase64Chunks(content);
     const metaRef = this.db.collection(COLS.files).doc(storedFilename);
     await metaRef.set({
       storedFilename,
       sizeBytes: content.length,
-      chunkCount: totalChunks,
+      chunkCount: chunks.length,
       updatedAt: new Date().toISOString(),
     });
-    for (let i = 0; i < totalChunks; i++) {
-      const slice = content.subarray(i * FIRESTORE_CHUNK_BYTES, (i + 1) * FIRESTORE_CHUNK_BYTES);
-      await metaRef.collection("chunks").doc(String(i)).set({
-        index: i,
-        data: slice.toString("base64"),
-      });
+    // Write chunks in parallel batches of 4 for faster serverless uploads
+    for (let start = 0; start < chunks.length; start += 4) {
+      await Promise.all(
+        chunks.slice(start, start + 4).map((data, offset) =>
+          metaRef
+            .collection("chunks")
+            .doc(String(start + offset))
+            .set({ index: start + offset, data })
+        )
+      );
     }
   }
 
@@ -128,8 +147,7 @@ export class FirestoreStorageService implements DocumentRepository {
       const [buf] = await file.download();
       return buf;
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/bucket does not exist|not found|404/i.test(msg)) {
+      if (!isChunkFallbackError(err)) {
         throw err;
       }
     }
@@ -140,14 +158,22 @@ export class FirestoreStorageService implements DocumentRepository {
     }
     const meta = metaSnap.data() as { chunkCount?: number };
     const chunkCount = meta.chunkCount ?? 0;
-    const parts: Buffer[] = [];
-    for (let i = 0; i < chunkCount; i++) {
-      const snap = await metaRef.collection("chunks").doc(String(i)).get();
-      if (!snap.exists) {
-        throw new Error(`Missing chunk ${i} for '${storedFilename}'.`);
-      }
-      const data = snap.data() as { data: string };
-      parts.push(Buffer.from(data.data, "base64"));
+    const parts: Buffer[] = new Array(chunkCount);
+    for (let start = 0; start < chunkCount; start += 4) {
+      const indices = Array.from(
+        { length: Math.min(4, chunkCount - start) },
+        (_, offset) => start + offset
+      );
+      await Promise.all(
+        indices.map(async (i) => {
+          const snap = await metaRef.collection("chunks").doc(String(i)).get();
+          if (!snap.exists) {
+            throw new Error(`Missing chunk ${i} for '${storedFilename}'.`);
+          }
+          const data = snap.data() as { data: string };
+          parts[i] = Buffer.from(data.data, "base64");
+        })
+      );
     }
     return Buffer.concat(parts);
   }

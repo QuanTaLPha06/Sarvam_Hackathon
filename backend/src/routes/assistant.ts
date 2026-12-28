@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { getLanguageOrDefault } from "../config/languages.js";
@@ -51,6 +52,54 @@ const VoiceBriefScriptSchema = z.object({
 });
 
 const DUBBING_JOB_ID_RE = /^[a-zA-Z0-9-]{8,80}$/;
+
+function signDubJob(jobId: string, sessionId: string, secret: string): string {
+  return crypto
+    .createHmac("sha256", secret)
+    .update(`${jobId}:${sessionId}`)
+    .digest("hex")
+    .slice(0, 32);
+}
+
+export function verifyDubSignature(
+  jobId: string,
+  sessionId: string,
+  sig: string,
+  secret: string
+): boolean {
+  const expected = signDubJob(jobId, sessionId, secret);
+  if (sig.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+}
+
+function isAllowedDubDownloadUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "https:") return false;
+    return (
+      u.hostname === "api.sarvam.ai" ||
+      u.hostname.endsWith(".amazonaws.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function fetchSrtPreview(rawUrl: string): Promise<string | null> {
+  if (!isAllowedDubDownloadUrl(rawUrl)) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(rawUrl, { signal: controller.signal });
+    if (!res.ok) return null;
+    const text = await res.text();
+    return text.slice(0, 12000).trim() || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const DubVoiceBriefBodySchema = z.object({
   targetLang: z.string().min(2).max(12),
@@ -579,8 +628,15 @@ Top question: ${report.actionPlan?.clarificationQuestions[0] ?? ""}`,
     await sarvam.uploadDubbingMedia(uploadUrl, wavBuf);
     await sarvam.startDubbingJob(jobId);
 
+    const dubSig = signDubJob(
+      jobId,
+      sessionId,
+      process.env.SARVAM_API_KEY || "paperless-dub-key"
+    );
+
     return reply.code(202).send({
       jobId,
+      dubSig,
       targetLang: target.code,
       targetLabel: target.label,
       script: sourceScript,
@@ -589,42 +645,62 @@ Top question: ${report.actionPlan?.clarificationQuestions[0] ?? ""}`,
     });
   });
 
-  app.get<{ Params: { jobId: string } }>("/api/dubbing/:jobId/status", async (req, reply) => {
-    const sessionId = await resolveRequestSession(req, reply);
-    if (!sessionId) return;
+  app.get<{ Params: { jobId: string }; Querystring: { sig?: string } }>(
+    "/api/dubbing/:jobId/status",
+    async (req, reply) => {
+      const sessionId = await resolveRequestSession(req, reply);
+      if (!sessionId) return;
 
-    const jobId = req.params.jobId.trim();
-    if (!DUBBING_JOB_ID_RE.test(jobId)) {
-      return reply.code(400).send({ error: "Invalid dubbing jobId." });
+      const jobId = req.params.jobId.trim();
+      if (!DUBBING_JOB_ID_RE.test(jobId)) {
+        return reply.code(400).send({ error: "Invalid dubbing jobId." });
+      }
+
+      if (req.query?.sig) {
+        const valid = verifyDubSignature(
+          jobId,
+          sessionId,
+          req.query.sig.trim(),
+          process.env.SARVAM_API_KEY || "paperless-dub-key"
+        );
+        if (!valid) {
+          return reply.code(403).send({ error: "Dubbing job signature mismatch." });
+        }
+      }
+
+      const live = await sarvam.getDubbingLiveStatus(jobId);
+      let audioUrl: string | null = null;
+      let srtUrl: string | null = null;
+      let srtPreview: string | null = null;
+      let exportsReady = false;
+
+      if (live.status === "completed") {
+        const exportsList = await sarvam.getDubbingExportStatus(jobId);
+        const audioExp = exportsList.find(
+          (e) => e.exportType === "audio" && e.status === "completed" && e.downloadUrl
+        );
+        const srtExp = exportsList.find(
+          (e) => e.exportType === "srt" && e.status === "completed" && e.downloadUrl
+        );
+        audioUrl = audioExp?.downloadUrl ?? null;
+        srtUrl = srtExp?.downloadUrl ?? null;
+        exportsReady = Boolean(audioUrl);
+        if (srtUrl) {
+          srtPreview = await fetchSrtPreview(srtUrl);
+        }
+      }
+
+      return {
+        jobId: live.jobId,
+        status: live.status,
+        progress: live.progress,
+        stepLabel: live.stepLabel,
+        exportsReady,
+        audioUrl,
+        srtUrl,
+        srtPreview,
+        errorMessage: live.errorMessage,
+      };
     }
-
-    const live = await sarvam.getDubbingLiveStatus(jobId);
-    let audioUrl: string | null = null;
-    let srtUrl: string | null = null;
-    let exportsReady = false;
-
-    if (live.status === "completed") {
-      const exportsList = await sarvam.getDubbingExportStatus(jobId);
-      const audioExp = exportsList.find(
-        (e) => e.exportType === "audio" && e.status === "completed" && e.downloadUrl
-      );
-      const srtExp = exportsList.find(
-        (e) => e.exportType === "srt" && e.status === "completed" && e.downloadUrl
-      );
-      audioUrl = audioExp?.downloadUrl ?? null;
-      srtUrl = srtExp?.downloadUrl ?? null;
-      exportsReady = Boolean(audioUrl);
-    }
-
-    return {
-      jobId: live.jobId,
-      status: live.status,
-      progress: live.progress,
-      stepLabel: live.stepLabel,
-      exportsReady,
-      audioUrl,
-      srtUrl,
-      errorMessage: live.errorMessage,
-    };
-  });
+  );
 }

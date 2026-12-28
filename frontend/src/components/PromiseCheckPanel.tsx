@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Check, Loader2, MapPin, Mic, Square, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ClipboardCopy, Loader2, MapPin, Mic, Square, Upload } from "lucide-react";
 import { checkPromisesAudio, checkPromisesText } from "@/lib/api";
 import type { BoundingBox, PromiseCheckResponse } from "@/lib/types";
 import { Button, SectionLabel } from "./ui/primitives";
@@ -25,8 +25,30 @@ export function PromiseCheckPanel({
   const [error, setError] = useState<string | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [copiedClauseIdx, setCopiedClauseIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, []);
+
+  async function handleCopyClause(idx: number, text: string) {
+    await navigator.clipboard.writeText(text);
+    setCopiedClauseIdx(idx);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedClauseIdx(null), 1500);
+  }
 
   async function runTextCheck(textOverride?: string) {
     const text = (textOverride ?? promisesText).trim();
@@ -66,6 +88,7 @@ export function PromiseCheckPanel({
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const rec = new MediaRecorder(stream);
       chunksRef.current = [];
       rec.ondataavailable = (e) => {
@@ -73,6 +96,7 @@ export function PromiseCheckPanel({
       };
       rec.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
         void runAudioCheck(blob, "verbal-promise.webm");
       };
@@ -268,9 +292,26 @@ export function PromiseCheckPanel({
 
                   {item.suggestedClause && item.status !== "confirmed" && (
                     <div className="rounded border border-[var(--primary)]/25 bg-[var(--primary-soft)]/70 px-2.5 py-2 text-[11.5px] leading-relaxed text-[var(--text)]">
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--primary)]">
-                        <Check className="h-3 w-3" /> Add to contract
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--primary)]">
+                          <Check className="h-3 w-3" /> Add to contract
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyClause(idx, item.suggestedClause)}
+                          className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--primary)] hover:underline"
+                        >
+                          {copiedClauseIdx === idx ? (
+                            <>
+                              <Check className="h-3 w-3" /> Copied
+                            </>
+                          ) : (
+                            <>
+                              <ClipboardCopy className="h-3 w-3" /> Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
                       <p className="mt-1">{item.suggestedClause}</p>
                     </div>
                   )}

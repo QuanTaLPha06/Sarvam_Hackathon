@@ -106,6 +106,8 @@ export default function DocumentWorkspacePage() {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [draftEdits, setDraftEdits] = useState<Record<number, string>>({});
+  const [mobilePane, setMobilePane] = useState<"analysis" | "document">("analysis");
+  const [showShortcuts, setShowShortcuts] = useState(false);
   const [startingAnalysis, setStartingAnalysis] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +115,7 @@ export default function DocumentWorkspacePage() {
   const analysisSseStartedRef = useRef(false);
   const analysisEsRef = useRef<EventSource | null>(null);
   const findingAudioRef = useRef<HTMLAudioElement | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Draggable split divider
   useEffect(() => {
@@ -309,6 +312,10 @@ export default function DocumentWorkspacePage() {
         findingAudioRef.current.pause();
         findingAudioRef.current = null;
       }
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [docId, connectAnalysisStream, startMultiAgentRun]);
@@ -394,7 +401,8 @@ export default function DocumentWorkspacePage() {
   async function handleCopy(id: string, text: string) {
     await navigator.clipboard.writeText(text);
     setCopiedId(id);
-    setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1500);
   }
 
   async function handleDeleteDoc() {
@@ -415,6 +423,69 @@ export default function DocumentWorkspacePage() {
     }
     return f.severity === severityFilter;
   });
+
+  // Keyboard-first navigation (j/k findings, 1-7 tabs, Esc clear highlight, p printable memo, ? legend)
+  useEffect(() => {
+    const tabOrder: RightTab[] = [
+      "findings",
+      "promises",
+      "report",
+      "pipeline",
+      "facts",
+      "actions",
+      "ask",
+    ];
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "?") {
+        e.preventDefault();
+        setShowShortcuts((v) => !v);
+        return;
+      }
+      if (e.key === "Escape") {
+        setShowShortcuts(false);
+        setExtraHighlight(null);
+        return;
+      }
+      if (e.key === "p" && analysis?.status === "completed") {
+        e.preventDefault();
+        router.push(`/documents/${docId}/report`);
+        return;
+      }
+      if (e.key >= "1" && e.key <= "7") {
+        const nextTab = tabOrder[Number(e.key) - 1];
+        if (nextTab) {
+          e.preventDefault();
+          setActiveTab(nextTab);
+        }
+        return;
+      }
+      if ((e.key === "j" || e.key === "k") && filteredFindings.length > 0) {
+        e.preventDefault();
+        const curIdx = filteredFindings.findIndex((f) => f.id === activeFindingId);
+        const delta = e.key === "j" ? 1 : -1;
+        const nextIdx =
+          curIdx === -1
+            ? delta === 1
+              ? 0
+              : filteredFindings.length - 1
+            : (curIdx + delta + filteredFindings.length) % filteredFindings.length;
+        const next = filteredFindings[nextIdx];
+        setActiveFindingId(next.id);
+        setCurrentPage(next.pageNumber);
+        setExtraHighlight(null);
+        setActiveTab("findings");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filteredFindings, activeFindingId, analysis?.status, docId, router]);
 
   const tabs: Array<{ id: RightTab; label: string }> = [
     { id: "findings", label: `Findings${allFindings.length ? ` (${allFindings.length})` : ""}` },
@@ -510,6 +581,14 @@ export default function DocumentWorkspacePage() {
               <span className="hidden font-mono text-[11px] tabular-nums text-[var(--primary)] sm:inline">
                 {analysis.riskSummary.groundedCount}/{analysis.riskSummary.totalActiveFindings} grounded
               </span>
+              <button
+                type="button"
+                onClick={() => setShowShortcuts((v) => !v)}
+                title="Keyboard shortcuts (?)"
+                className="hidden h-6 w-6 items-center justify-center rounded border border-[var(--border-strong)] font-mono text-[11px] text-[var(--text-dim)] transition hover:bg-[var(--surface-2)] hover:text-[var(--text)] lg:inline-flex"
+              >
+                ?
+              </button>
             </>
           )}
           {doc &&
@@ -538,6 +617,52 @@ export default function DocumentWorkspacePage() {
         </div>
       )}
 
+      {showShortcuts && (
+        <div className="hidden flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-2)]/80 px-6 py-2 font-mono text-[11px] text-[var(--text-muted)] lg:flex">
+          <div className="flex flex-wrap items-center gap-4">
+            <span><kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">j</kbd> / <kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">k</kbd> next / prev finding</span>
+            <span><kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">1–7</kbd> switch tabs</span>
+            <span><kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">p</kbd> printable brief</span>
+            <span><kbd className="rounded border border-[var(--border-strong)] bg-[var(--surface)] px-1.5 py-0.5 text-[10px]">Esc</kbd> clear highlight</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowShortcuts(false)}
+            className="text-[var(--text-dim)] hover:text-[var(--text)]"
+          >
+            Close
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Pane Switcher (< lg) */}
+      <div className="flex border-b border-[var(--border)] bg-[var(--surface)] p-1.5 lg:hidden">
+        <div className="grid w-full grid-cols-2 rounded-md border border-[var(--border)] bg-[var(--bg)] p-0.5">
+          <button
+            type="button"
+            onClick={() => setMobilePane("analysis")}
+            className={`rounded py-1.5 text-[12px] font-medium transition ${
+              mobilePane === "analysis"
+                ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-subtle)]"
+                : "text-[var(--text-dim)]"
+            }`}
+          >
+            Analysis{allFindings.length ? ` (${allFindings.length})` : ""}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobilePane("document")}
+            className={`rounded py-1.5 text-[12px] font-medium transition ${
+              mobilePane === "document"
+                ? "bg-[var(--surface)] text-[var(--text)] shadow-[var(--shadow-subtle)]"
+                : "text-[var(--text-dim)]"
+            }`}
+          >
+            Document (p.{currentPage})
+          </button>
+        </div>
+      </div>
+
       {/* Resizable Split-Screen Workspace */}
       <div
         ref={containerRef}
@@ -546,7 +671,7 @@ export default function DocumentWorkspacePage() {
         {/* LEFT: Document Viewer */}
         <div
           style={{ flexBasis: `${splitPct}%` }}
-          className="min-h-[420px] min-w-0 shrink-0 border-b border-[var(--border)] lg:min-h-0 lg:border-b-0"
+          className={`${mobilePane === "document" ? "flex-1" : "hidden"} min-w-0 shrink-0 lg:block lg:min-h-0`}
         >
           <ClauseRadarViewer
             fileBlobUrl={fileBlobUrl}
@@ -573,7 +698,9 @@ export default function DocumentWorkspacePage() {
         </div>
 
         {/* RIGHT: Analysis Sidebar */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
+        <div
+          className={`${mobilePane === "analysis" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)] lg:flex`}
+        >
           {/* Underline Tab Bar */}
           <div className="flex h-11 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-[var(--border)] px-3">
             {tabs.map((tab) => (
@@ -901,6 +1028,7 @@ export default function DocumentWorkspacePage() {
                   setCurrentPage(page);
                   setActiveFindingId(null);
                   setExtraHighlight({ pageNumber: page, boxes, label });
+                  setMobilePane("document");
                 }}
               />
             )}
@@ -911,7 +1039,10 @@ export default function DocumentWorkspacePage() {
                   documentId={docId}
                   report={analysis}
                   languages={languages}
-                  onJumpToPage={(page) => setCurrentPage(page)}
+                  onJumpToPage={(page) => {
+                    setCurrentPage(page);
+                    setMobilePane("document");
+                  }}
                 />
               ) : (
                 <p className="py-10 text-center text-[13px] text-[var(--text-dim)]">
@@ -1075,6 +1206,7 @@ export default function DocumentWorkspacePage() {
                   setCurrentPage(page);
                   setActiveFindingId(null);
                   setExtraHighlight({ pageNumber: page, boxes, label });
+                  setMobilePane("document");
                 }}
               />
             )}

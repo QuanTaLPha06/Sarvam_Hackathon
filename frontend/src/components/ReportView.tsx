@@ -42,25 +42,35 @@ export function ReportView({
   const [dubStarting, setDubStarting] = useState(false);
   const [dubJob, setDubJob] = useState<DubbingStatusResponse | null>(null);
   const [dubError, setDubError] = useState<string | null>(null);
-  const dubTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [showSrt, setShowSrt] = useState(false);
+  const dubTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dubCancelledRef = useRef(false);
 
   useEffect(() => {
     return () => {
-      if (dubTimerRef.current) clearInterval(dubTimerRef.current);
+      dubCancelledRef.current = true;
+      if (dubTimerRef.current) clearTimeout(dubTimerRef.current);
     };
   }, []);
 
   async function handleStartDub() {
     if (dubTimerRef.current) {
-      clearInterval(dubTimerRef.current);
+      clearTimeout(dubTimerRef.current);
       dubTimerRef.current = null;
     }
+    dubCancelledRef.current = false;
     setDubError(null);
     setDubJob(null);
+    setShowSrt(false);
     setDubStarting(true);
     try {
+      const reusableEnglishScript =
+        brief && brief.languageCode === "en-IN" && brief.mode === "standard"
+          ? brief.script
+          : undefined;
       const started = await startVoiceBriefDub(documentId, {
         targetLang: dubLang,
+        script: reusableEnglishScript,
       });
       setDubJob({
         jobId: started.jobId,
@@ -70,28 +80,39 @@ export function ReportView({
         exportsReady: false,
         audioUrl: null,
         srtUrl: null,
+        srtPreview: null,
         errorMessage: null,
       });
+
       let polls = 0;
-      dubTimerRef.current = setInterval(async () => {
+      const pollNext = async () => {
+        if (dubCancelledRef.current) return;
         polls += 1;
         try {
-          const st = await fetchDubbingStatus(started.jobId);
+          const st = await fetchDubbingStatus(started.jobId, started.dubSig);
+          if (dubCancelledRef.current) return;
           setDubJob(st);
-          if (st.exportsReady || st.status === "failed" || st.status === "error" || polls >= 40) {
-            if (dubTimerRef.current) {
-              clearInterval(dubTimerRef.current);
-              dubTimerRef.current = null;
-            }
+          if (st.exportsReady || st.status === "failed" || st.status === "error") {
+            return;
           }
+          if (polls >= 40) {
+            setDubError("Dubbing is taking longer than expected. Click Dub audio to retry.");
+            setDubJob((cur) => (cur ? { ...cur, status: "failed" } : null));
+            return;
+          }
+          dubTimerRef.current = setTimeout(() => {
+            void pollNext();
+          }, 4000);
         } catch (err) {
-          if (dubTimerRef.current) {
-            clearInterval(dubTimerRef.current);
-            dubTimerRef.current = null;
-          }
+          if (dubCancelledRef.current) return;
           setDubError(err instanceof Error ? err.message : "Dubbing status check failed.");
+          setDubJob((cur) => (cur ? { ...cur, status: "failed" } : null));
         }
-      }, 4000);
+      };
+
+      dubTimerRef.current = setTimeout(() => {
+        void pollNext();
+      }, 3500);
     } catch (err) {
       setDubError(err instanceof Error ? err.message : "Could not start voice dubbing.");
     } finally {
@@ -217,7 +238,6 @@ export function ReportView({
           <div className="mt-3 space-y-2 border-t border-[var(--border)] pt-3">
             <audio
               controls
-              autoPlay
               src={`data:${brief.mimeType};base64,${brief.audioBase64}`}
               className="h-9 w-full"
             />
@@ -328,7 +348,21 @@ export function ReportView({
                     Download .srt captions
                   </a>
                 )}
+                {dubJob.srtPreview && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSrt((v) => !v)}
+                    className="font-medium text-[var(--text-muted)] hover:text-[var(--text)] hover:underline"
+                  >
+                    {showSrt ? "Hide captions" : "Preview captions"}
+                  </button>
+                )}
               </div>
+              {showSrt && dubJob.srtPreview && (
+                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded border border-[var(--border)] bg-[var(--surface)] p-2.5 font-mono text-[10.5px] leading-relaxed text-[var(--text-muted)]">
+                  {dubJob.srtPreview}
+                </pre>
+              )}
             </div>
           )}
 
