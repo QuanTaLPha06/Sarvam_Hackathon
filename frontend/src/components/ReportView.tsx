@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, FileJson, Loader2, Printer, Subtitles, Volume2 } from "lucide-react";
+import { Check, Download, FileJson, Loader2, Printer, Share2, ShieldAlert, Subtitles, Volume2 } from "lucide-react";
 import {
   downloadReport,
   fetchDubbingStatus,
@@ -43,15 +43,46 @@ export function ReportView({
   const [dubJob, setDubJob] = useState<DubbingStatusResponse | null>(null);
   const [dubError, setDubError] = useState<string | null>(null);
   const [showSrt, setShowSrt] = useState(false);
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const dubTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dubCancelledRef = useRef(false);
+  const shareTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       dubCancelledRef.current = true;
       if (dubTimerRef.current) clearTimeout(dubTimerRef.current);
+      if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
     };
   }, []);
+
+  async function handleCopyShareSummary() {
+    const title = classification?.title ?? "Document Audit";
+    const lines = [
+      `PAPERLESS Audit — ${title}`,
+      `Attention: ${riskSummary.overallRiskLevel.toUpperCase()} (${riskSummary.riskScore}/100) · ${riskSummary.totalActiveFindings} verified finding(s), ${riskSummary.groundedCount}/${riskSummary.totalActiveFindings} bbox-grounded`,
+      "",
+    ];
+    if (findings.length === 0) {
+      lines.push("No significant risk clauses flagged.");
+    } else {
+      lines.push("Key items to review before signing:");
+      for (const f of findings.slice(0, 4)) {
+        const loc = `p.${f.pageNumber}${f.clauseId ? `, Clause ${f.clauseId}` : ""}`;
+        const prismTag = f.prism ? ` [Prism: ${Math.round(f.prism.oneSidedProb * 100)}% one-sided]` : "";
+        lines.push(`- [${f.severity.toUpperCase()}] ${f.title} (${loc})${prismTag}`);
+      }
+    }
+    const topQ = report.actionPlan?.clarificationQuestions?.[0];
+    if (topQ) {
+      lines.push("", `Ask first: "${topQ}"`);
+    }
+    lines.push("", "Note: Highlights potential concerns for review, not legal advice.");
+    await navigator.clipboard.writeText(lines.join("\n"));
+    setCopiedSummary(true);
+    if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
+    shareTimerRef.current = setTimeout(() => setCopiedSummary(false), 1800);
+  }
 
   async function handleStartDub() {
     if (dubTimerRef.current) {
@@ -158,6 +189,14 @@ export function ReportView({
               Printable PDF
             </Button>
           </Link>
+          <Button variant="secondary" size="sm" onClick={() => void handleCopyShareSummary()}>
+            {copiedSummary ? (
+              <Check className="h-3.5 w-3.5 text-[var(--primary)]" strokeWidth={1.8} />
+            ) : (
+              <Share2 className="h-3.5 w-3.5" strokeWidth={1.65} />
+            )}
+            {copiedSummary ? "Copied" : "Share summary"}
+          </Button>
           <Button variant="secondary" size="sm" onClick={() => void downloadReport(documentId, "md")}>
             <Download className="h-3.5 w-3.5" strokeWidth={1.65} />
             Markdown
@@ -573,6 +612,25 @@ export function ReportView({
               <li key={idx} className="py-2">
                 {note}
               </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Document Integrity & Prompt-Injection Shield */}
+      {(report.promptInjectionDetected ||
+        (report.documentIntegrityNotes && report.documentIntegrityNotes.length > 0)) && (
+        <div className="rounded-md border border-[var(--warning)]/45 bg-[var(--warning-soft)] p-3">
+          <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--warning-text)]">
+            <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.7} />
+            Document security shield active
+          </div>
+          <ul className="mt-1.5 space-y-1 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+            {report.promptInjectionNotes.map((note, idx) => (
+              <li key={`pi-${idx}`}>{note}</li>
+            ))}
+            {(report.documentIntegrityNotes ?? []).map((note, idx) => (
+              <li key={`in-${idx}`}>{note}</li>
             ))}
           </ul>
         </div>

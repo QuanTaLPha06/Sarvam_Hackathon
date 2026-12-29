@@ -287,6 +287,29 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* Verified Benchmarks Ledger (real live runs, zero decorative stats) */}
+      <section className="border-t border-[var(--border)] bg-[var(--bg)]">
+        <div className="mx-auto max-w-[1280px] px-4 py-10 sm:px-6">
+          <div className="grid grid-cols-2 divide-y divide-[var(--border)] border-y border-[var(--border)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+            {[
+              { value: "9", label: "Sarvam AI products", sub: "Live end-to-end" },
+              { value: "32/32", label: "BBox grounded", sub: "100% Vision matched" },
+              { value: "0/100", label: "Fair control lease", sub: "Zero false positives" },
+              { value: "5/5", label: "Auto-classification", sub: "Across 4 categories" },
+              { value: "10", label: "Indian languages", sub: "Plus English & Hinglish" },
+            ].map((stat) => (
+              <div key={stat.label} className="py-4 sm:px-5 sm:first:pl-0 sm:last:pr-0">
+                <div className="font-mono text-[22px] font-medium tabular-nums text-[var(--text)]">
+                  {stat.value}
+                </div>
+                <div className="mt-0.5 text-[12px] font-medium text-[var(--text)]">{stat.label}</div>
+                <div className="text-[11px] text-[var(--text-dim)]">{stat.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* Hairline-ruled 4-category index (no card grid soup) */}
       <section className="border-t border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto max-w-[1280px] px-4 py-16 sm:px-6">

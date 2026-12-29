@@ -165,6 +165,27 @@ export default function DashboardPage() {
             Understand your documents. Make informed decisions.
           </p>
 
+          {/* Instant 1-Click Sample Bar (above the fold) */}
+          {samples.length > 0 && (
+            <div className="mt-5 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 font-mono text-[10.5px] uppercase tracking-[0.08em] text-[var(--text-dim)]">
+                Quick try:
+              </span>
+              {samples.map((s) => (
+                <button
+                  key={`quick-${s.id}`}
+                  type="button"
+                  disabled={sampleLoadingId !== null || uploading || online === false}
+                  onClick={() => void handleLoadSample(s.id)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1 text-[12px] text-[var(--text-muted)] transition hover:border-[var(--primary)]/60 hover:text-[var(--primary)] disabled:opacity-45"
+                >
+                  {sampleLoadingId === s.id && <Loader2 className="h-3 w-3 animate-spin" />}
+                  {s.tag} · {s.category === "government" ? "Govt" : s.id === "clean-rental" ? "Fair Lease" : s.id === "rental" ? "Risky Lease" : s.category === "insurance" ? "Insurance" : "Loan"}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Analyze a document */}
           <section id="analyze" className="mt-10">
             <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-baseline">
